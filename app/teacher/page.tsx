@@ -18,11 +18,15 @@ async function TeacherContent() {
     { data: teacherRecord },
     { data: courses },
     { data: lessons },
+    { data: students },
+    { data: myRequests },
   ] = await Promise.all([
     supabase.from("profiles").select("role, email").eq("id", user.id).single(),
     supabase
       .from("teachers")
-      .select("full_name, department, designation")
+      .select(
+        "full_name, display_name, department, designation, assigned_classes",
+      )
       .eq("auth_user_id", user.id)
       .maybeSingle(),
     supabase
@@ -34,6 +38,15 @@ async function TeacherContent() {
       .select("*")
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: true }),
+    supabase
+      .from("students")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("student_admission_requests")
+      .select("*")
+      .eq("requested_by_user_id", user.id)
+      .order("created_at", { ascending: false }),
   ]);
 
   if (profile?.role !== "teacher" && profile?.role !== "admin") {
@@ -43,7 +56,11 @@ async function TeacherContent() {
   return (
     <TeacherDashboardClient
       isAdminPreview={profile?.role === "admin"}
-      teacherName={teacherRecord?.full_name || "MGM Faculty"}
+      authUserId={user.id}
+      teacherEmail={profile?.email || user.email || ""}
+      teacherName={
+        teacherRecord?.display_name || teacherRecord?.full_name || "MGM Faculty"
+      }
       teacherMeta={
         teacherRecord
           ? `${teacherRecord.designation} • ${teacherRecord.department}`
@@ -51,6 +68,8 @@ async function TeacherContent() {
       }
       initialCourses={courses ?? []}
       initialLessons={lessons ?? []}
+      initialStudents={students ?? []}
+      initialRequests={myRequests ?? []}
     />
   );
 }
