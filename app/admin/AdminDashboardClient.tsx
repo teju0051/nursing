@@ -1,12 +1,19 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import NursingLoader from "@/components/NursingLoader";
 import {
+  approveAdmissionRequestAction,
   createStudentAccountAction,
+  createTeacherAccountAction,
   deleteStudentAccountAction,
+  deleteTeacherAccountAction,
+  promoteBatchAction,
+  rejectAdmissionRequestAction,
+  type TeachingAssignment,
   updateCorrectionStatusAction,
   updateStudentAccountAction,
 } from "./actions";
@@ -16,6 +23,7 @@ const COMPANY_LOGO_URL =
   "https://teju0051.github.io/Assets/zentehc-remove-bg.png";
 const COMPANY_SITE_URL = "https://zen-tech.vercel.app/";
 const EMAIL_DOMAIN = "mgmccsitcoc.com";
+const CUSTOM_BATCHES_KEY = "mgm_nursing_custom_batches";
 
 type Course = {
   id: string;
@@ -48,7 +56,23 @@ type StudentRecord = {
   assigned_email: string;
   academic_year: string;
   course_program: string;
+  batch?: string;
+  academic_status?: "active" | "passed" | "repeated";
   is_active: boolean;
+  created_at: string;
+};
+
+type TeacherRecord = {
+  id: string;
+  auth_user_id: string | null;
+  full_name: string;
+  display_name?: string | null;
+  phone: string;
+  personal_email: string;
+  assigned_email: string;
+  department: string;
+  designation: string;
+  assigned_classes?: TeachingAssignment[];
   created_at: string;
 };
 
@@ -65,39 +89,65 @@ type CorrectionRequest = {
   resolved_at: string | null;
 };
 
+type AdmissionRequest = {
+  id: string;
+  teacher_name: string;
+  teacher_email: string;
+  full_name: string;
+  phone: string;
+  personal_email: string;
+  course_program: string;
+  academic_year: string;
+  batch: string;
+  notes: string;
+  status: "pending" | "approved" | "rejected";
+  created_at: string;
+};
+
 type AdminSection =
   | "dashboard"
   | "new_id"
   | "all_students"
+  | "faculty"
   | "corrections"
   | "subjects"
   | "materials";
 
-const DEPARTMENTS = [
+const NURSING_PROGRAMS = [
+  "B.Sc. Nursing",
+  "GNM Nursing",
+  "ANM Nursing",
+  "Post Basic B.Sc. Nursing",
+  "M.Sc. Nursing",
+];
+
+const NURSING_DEPARTMENTS = [
+  "B.Sc. Nursing",
+  "GNM Nursing",
+  "ANM Nursing",
+  "Post Basic B.Sc. Nursing",
+  "M.Sc. Nursing",
   "Nursing Fundamentals",
   "Medical-Surgical Nursing",
   "Clinical Case Study",
   "Obstetrics & Gynecology",
   "Pediatric Nursing",
-  "Community Health",
+  "Community Health Nursing",
   "Anatomy & Physiology",
   "Pharmacology",
 ];
 
-const NURSING_COURSES = [
-  "B.Sc. Nursing",
-  "GNM (General Nursing & Midwifery)",
-  "ANM (Auxiliary Nurse Midwifery)",
-  "Post Basic B.Sc. Nursing",
-  "M.Sc. Nursing",
-];
+const ACADEMIC_YEARS = ["1st Year", "2nd Year", "3rd Year", "4th Year"];
+const SUBJECT_YEARS = [...ACADEMIC_YEARS, "All Years"];
 
-const ACADEMIC_YEARS = [
-  "1st Year",
-  "2nd Year",
-  "3rd Year",
-  "4th Year",
-  "All Years",
+const DEFAULT_BATCHES = [
+  "2024-2028",
+  "2025-2029",
+  "2026-2030",
+  "2027-2031",
+  "2025-2028",
+  "2026-2029",
+  "2027-2030",
 ];
 
 const MATERIAL_TYPES: {
@@ -127,7 +177,7 @@ const MATERIAL_TYPES: {
   },
 ];
 
-function slugifyStudentEmail(name: string): string {
+function slugifyEmail(name: string): string {
   const clean = name
     .trim()
     .toLowerCase()
@@ -189,6 +239,21 @@ function NavIcon({ id }: { id: AdminSection }) {
           <path d="M16 3.13a4 4 0 0 1 0 7.75" />
         </svg>
       );
+    case "faculty":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
+          <path d="M6 12v5c3 3 9 3 12 0v-5" />
+        </svg>
+      );
     case "corrections":
       return (
         <svg
@@ -244,13 +309,17 @@ export default function AdminDashboardClient({
   initialCourses,
   initialLessons,
   initialStudents,
+  initialTeachers = [],
   initialCorrections = [],
+  initialAdmissionRequests = [],
 }: {
   adminEmail: string;
   initialCourses: Course[];
   initialLessons: Lesson[];
   initialStudents: StudentRecord[];
+  initialTeachers?: TeacherRecord[];
   initialCorrections?: CorrectionRequest[];
+  initialAdmissionRequests?: AdmissionRequest[];
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -259,6 +328,8 @@ export default function AdminDashboardClient({
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [search, setSearch] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
+  const [studentBatchFilter, setStudentBatchFilter] = useState("All");
+  const [studentStatusFilter, setStudentStatusFilter] = useState("All");
   const [correctionFilter, setCorrectionFilter] = useState<
     "all" | "pending" | "completed"
   >("all");
@@ -266,13 +337,53 @@ export default function AdminDashboardClient({
   const [courses, setCourses] = useState<Course[]>(initialCourses);
   const [lessons, setLessons] = useState<Lesson[]>(initialLessons);
   const [students, setStudents] = useState<StudentRecord[]>(initialStudents);
+  const [teachers, setTeachers] = useState<TeacherRecord[]>(initialTeachers);
   const [corrections, setCorrections] =
     useState<CorrectionRequest[]>(initialCorrections);
+  const [admissionRequests, setAdmissionRequests] = useState<
+    AdmissionRequest[]
+  >(initialAdmissionRequests);
   const [selectedCourseId, setSelectedCourseId] = useState<string>(
     initialCourses[0]?.id ?? "",
   );
 
-  // Student Creation Form
+  // Saved Custom Batches (Auto-persisted in localStorage + DB)
+  const [savedCustomBatches, setSavedCustomBatches] = useState<string[]>([]);
+  const [isAddingCustomBatch, setIsAddingCustomBatch] = useState(false);
+  const [customBatchInput, setCustomBatchInput] = useState("");
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(CUSTOM_BATCHES_KEY);
+      if (raw) setSavedCustomBatches(JSON.parse(raw));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  function saveNewBatchToPresets(batchStr: string) {
+    const clean = batchStr.trim();
+    if (!clean) return;
+    setSavedCustomBatches((prev) => {
+      if (prev.includes(clean) || DEFAULT_BATCHES.includes(clean)) return prev;
+      const next = [clean, ...prev];
+      try {
+        localStorage.setItem(CUSTOM_BATCHES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }
+
+  // Batch Auto-Promotion Controls
+  const [promoteBatch, setPromoteBatch] = useState("2026-2030");
+  const [promoteFinalYear, setPromoteFinalYear] = useState<
+    "3rd Year" | "4th Year"
+  >("4th Year");
+  const [promoting, setPromoting] = useState(false);
+
+  // New Student ID Creation Form
   const [studentName, setStudentName] = useState("");
   const [studentPhone, setStudentPhone] = useState("");
   const [studentPersonalEmail, setStudentPersonalEmail] = useState("");
@@ -280,7 +391,8 @@ export default function AdminDashboardClient({
   const [emailManuallyEdited, setEmailManuallyEdited] = useState(false);
   const [studentPassword, setStudentPassword] = useState("Student@123");
   const [studentYear, setStudentYear] = useState("1st Year");
-  const [studentProgram, setStudentProgram] = useState(NURSING_COURSES[0]);
+  const [studentProgram, setStudentProgram] = useState(NURSING_PROGRAMS[0]);
+  const [studentBatch, setStudentBatch] = useState("2026-2030");
   const [creatingStudent, setCreatingStudent] = useState(false);
 
   // Edit Student Modal State
@@ -292,17 +404,35 @@ export default function AdminDashboardClient({
   const [editPhone, setEditPhone] = useState("");
   const [editPersonalEmail, setEditPersonalEmail] = useState("");
   const [editYear, setEditYear] = useState("1st Year");
-  const [editProgram, setEditProgram] = useState(NURSING_COURSES[0]);
+  const [editProgram, setEditProgram] = useState(NURSING_PROGRAMS[0]);
+  const [editBatch, setEditBatch] = useState("2026-2030");
+  const [editStatus, setEditStatus] = useState<
+    "active" | "passed" | "repeated"
+  >("active");
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // Subject Creation Form
+  // New Faculty Form + Multi-Class/Dept/Year/Subject Assignments
+  const [staffFullName, setStaffFullName] = useState("");
+  const [staffDisplayName, setStaffDisplayName] = useState("");
+  const [staffPhone, setStaffPhone] = useState("");
+  const [staffPersonalEmail, setStaffPersonalEmail] = useState("");
+  const [staffAssignedEmail, setStaffAssignedEmail] = useState("");
+  const [staffEmailEdited, setStaffEmailEdited] = useState(false);
+  const [staffPassword, setStaffPassword] = useState("Teacher@123");
+  const [staffDesignation, setStaffDesignation] = useState(
+    "Assistant Professor",
+  );
+  const [assignments, setAssignments] = useState<TeachingAssignment[]>([
+    { department: "B.Sc. Nursing", years: ["1st Year"], subjects: "" },
+  ]);
+  const [creatingTeacher, setCreatingTeacher] = useState(false);
+
+  // Subject & Material Forms
   const [subjectTitle, setSubjectTitle] = useState("");
-  const [subjectDept, setSubjectDept] = useState(DEPARTMENTS[0]);
-  const [subjectYear, setSubjectYear] = useState(ACADEMIC_YEARS[0]);
-  const [subjectDesc, setSubjectDesc] = useState("");
+  const [subjectDept, setSubjectDept] = useState(NURSING_DEPARTMENTS[0]);
+  const [subjectYear, setSubjectYear] = useState(SUBJECT_YEARS[0]);
   const [savingSubject, setSavingSubject] = useState(false);
 
-  // Material Creation Form
   const [materialType, setMaterialType] =
     useState<Lesson["content_type"]>("video");
   const [materialTitle, setMaterialTitle] = useState("");
@@ -317,7 +447,7 @@ export default function AdminDashboardClient({
 
   function notify(type: "success" | "error", text: string) {
     setBanner({ type, text });
-    setTimeout(() => setBanner(null), 4500);
+    setTimeout(() => setBanner(null), 5000);
   }
 
   async function handleLogout() {
@@ -329,14 +459,20 @@ export default function AdminDashboardClient({
   function handleStudentNameChange(val: string) {
     setStudentName(val);
     if (!emailManuallyEdited) {
-      setStudentAssignedEmail(slugifyStudentEmail(val));
+      setStudentAssignedEmail(slugifyEmail(val));
     }
   }
 
   async function handleCreateStudent(e: React.FormEvent) {
     e.preventDefault();
-    if (!studentName.trim() || !studentAssignedEmail.trim()) return;
+    const resolvedBatch = isAddingCustomBatch
+      ? customBatchInput.trim()
+      : studentBatch;
+    if (!studentName.trim() || !studentAssignedEmail.trim() || !resolvedBatch)
+      return;
+
     setCreatingStudent(true);
+    saveNewBatchToPresets(resolvedBatch);
 
     const finalEmail = studentAssignedEmail.includes("@")
       ? studentAssignedEmail.trim().toLowerCase()
@@ -350,16 +486,19 @@ export default function AdminDashboardClient({
       password: studentPassword,
       academicYear: studentYear,
       courseProgram: studentProgram,
+      batch: resolvedBatch,
     });
 
     setCreatingStudent(false);
-
     if (res.error || !res.student) {
       notify("error", res.error || "Could not create student account.");
       return;
     }
 
     setStudents((prev) => [res.student as StudentRecord, ...prev]);
+    setStudentBatch(resolvedBatch);
+    setIsAddingCustomBatch(false);
+    setCustomBatchInput("");
     setStudentName("");
     setStudentPhone("");
     setStudentPersonalEmail("");
@@ -368,7 +507,7 @@ export default function AdminDashboardClient({
     setStudentPassword("Student@123");
     notify(
       "success",
-      `Student ID created! Login: ${finalEmail} | Password: ${studentPassword}`,
+      `Student ID created! Login: ${finalEmail} | Batch: ${resolvedBatch}`,
     );
   }
 
@@ -380,6 +519,8 @@ export default function AdminDashboardClient({
     setEditPersonalEmail(st.personal_email);
     setEditYear(st.academic_year);
     setEditProgram(st.course_program);
+    setEditBatch(st.batch || "2026-2030");
+    setEditStatus(st.academic_status || "active");
   }
 
   async function handleSaveStudentEdit(e: React.FormEvent) {
@@ -395,10 +536,11 @@ export default function AdminDashboardClient({
       personalEmail: editPersonalEmail,
       academicYear: editYear,
       courseProgram: editProgram,
+      batch: editBatch,
+      academicStatus: editStatus,
     });
 
     setSavingEdit(false);
-
     if (res.error || !res.student) {
       notify("error", res.error || "Could not update student.");
       return;
@@ -410,18 +552,43 @@ export default function AdminDashboardClient({
       ),
     );
     setEditingStudent(null);
-    notify("success", `Updated details for ${editFullName}.`);
+    notify("success", `Updated record for ${editFullName}.`);
+  }
+
+  async function handlePromoteBatch() {
+    if (
+      !window.confirm(
+        `Promote all ACTIVE students in batch ${promoteBatch} to the next year? (Final year students in ${promoteFinalYear} will be marked as Passed. Repeated students stay untouched.)`,
+      )
+    ) {
+      return;
+    }
+    setPromoting(true);
+    const res = await promoteBatchAction(promoteBatch, promoteFinalYear);
+    setPromoting(false);
+
+    if (res.error) {
+      notify("error", res.error);
+      return;
+    }
+
+    if (res.students) {
+      setStudents(res.students as StudentRecord[]);
+    }
+    notify(
+      "success",
+      `Batch ${promoteBatch} updated: ${res.promotedCount} promoted, ${res.passedCount} marked Passed.`,
+    );
   }
 
   async function handleDeleteStudent(student: StudentRecord) {
     if (
       !window.confirm(
-        `Remove ${student.full_name} (${student.assigned_email}) and revoke their login?`,
+        `Remove ${student.full_name} (${student.assigned_email}) and revoke login?`,
       )
     ) {
       return;
     }
-
     const res = await deleteStudentAccountAction(
       student.id,
       student.auth_user_id,
@@ -430,9 +597,106 @@ export default function AdminDashboardClient({
       notify("error", res.error);
       return;
     }
-
     setStudents((prev) => prev.filter((s) => s.id !== student.id));
-    notify("success", `${student.full_name} removed from ERP.`);
+    notify("success", `${student.full_name} removed.`);
+  }
+
+  function handleStaffNameChange(val: string) {
+    setStaffFullName(val);
+    if (!staffEmailEdited) {
+      setStaffAssignedEmail(slugifyEmail(val));
+    }
+  }
+
+  function addAssignmentRow() {
+    setAssignments((prev) => [
+      ...prev,
+      { department: "GNM Nursing", years: ["1st Year"], subjects: "" },
+    ]);
+  }
+
+  function removeAssignmentRow(index: number) {
+    setAssignments((prev) => prev.filter((_, idx) => idx !== index));
+  }
+
+  function updateAssignmentDept(index: number, department: string) {
+    setAssignments((prev) =>
+      prev.map((row, idx) => (idx === index ? { ...row, department } : row)),
+    );
+  }
+
+  function updateAssignmentSubjects(index: number, subjects: string) {
+    setAssignments((prev) =>
+      prev.map((row, idx) => (idx === index ? { ...row, subjects } : row)),
+    );
+  }
+
+  function toggleAssignmentYear(index: number, year: string) {
+    setAssignments((prev) =>
+      prev.map((row, idx) => {
+        if (idx !== index) return row;
+        const exists = row.years.includes(year);
+        const nextYears = exists
+          ? row.years.filter((y) => y !== year)
+          : [...row.years, year];
+        return { ...row, years: nextYears.length ? nextYears : [year] };
+      }),
+    );
+  }
+
+  async function handleCreateTeacher(e: React.FormEvent) {
+    e.preventDefault();
+    if (!staffFullName.trim() || !staffAssignedEmail.trim()) return;
+    setCreatingTeacher(true);
+
+    const finalEmail = staffAssignedEmail.includes("@")
+      ? staffAssignedEmail.trim().toLowerCase()
+      : `${staffAssignedEmail.trim().toLowerCase()}@${EMAIL_DOMAIN}`;
+
+    const res = await createTeacherAccountAction({
+      fullName: staffFullName,
+      displayName: staffDisplayName || staffFullName,
+      phone: staffPhone,
+      personalEmail: staffPersonalEmail,
+      assignedEmail: finalEmail,
+      password: staffPassword,
+      designation: staffDesignation,
+      assignedClasses: assignments,
+    });
+
+    setCreatingTeacher(false);
+    if (res.error || !res.teacher) {
+      notify("error", res.error || "Could not create faculty account.");
+      return;
+    }
+
+    setTeachers((prev) => [res.teacher as TeacherRecord, ...prev]);
+    setStaffFullName("");
+    setStaffDisplayName("");
+    setStaffPhone("");
+    setStaffPersonalEmail("");
+    setStaffAssignedEmail("");
+    setStaffEmailEdited(false);
+    setStaffPassword("Teacher@123");
+    setAssignments([
+      { department: "B.Sc. Nursing", years: ["1st Year"], subjects: "" },
+    ]);
+    notify(
+      "success",
+      `Faculty ID created! Login: ${finalEmail} | Password: ${staffPassword}`,
+    );
+  }
+
+  async function handleDeleteTeacher(t: TeacherRecord) {
+    if (!window.confirm(`Remove faculty ${t.full_name} (${t.assigned_email})?`))
+      return;
+    const res = await deleteTeacherAccountAction(t.id, t.auth_user_id);
+    if (res.error) {
+      notify("error", res.error);
+      return;
+    }
+    setTeachers((prev) => prev.filter((item) => item.id !== t.id));
+    notify("success", `${t.full_name} removed.`);
   }
 
   async function handleCorrectionAction(
@@ -458,22 +722,79 @@ export default function AdminDashboardClient({
         c.id === req.id ? (res.request as CorrectionRequest) : c,
       ),
     );
-
     if (res.updatedStudent) {
       const updated = res.updatedStudent as StudentRecord;
       setStudents((prev) =>
         prev.map((s) => (s.id === updated.id ? updated : s)),
       );
     }
-
     notify(
       "success",
       applyName
-        ? `Updated name to "${req.requested_name}" and marked ticket completed.`
-        : nextStatus === "completed"
-          ? "Ticket marked as completed."
-          : "Ticket reopened as pending.",
+        ? `Updated name to "${req.requested_name}" and completed ticket.`
+        : "Ticket status updated.",
     );
+  }
+
+  async function handleApproveAdmission(req: AdmissionRequest) {
+    const suggestedEmail = slugifyEmail(req.full_name);
+    const chosenEmail = window.prompt(
+      `Confirm assigned LMS email for ${req.full_name}:`,
+      suggestedEmail,
+    );
+    if (!chosenEmail) return;
+
+    const chosenPass = window.prompt(
+      `Set initial password for ${req.full_name}:`,
+      "Student@123",
+    );
+    if (!chosenPass || chosenPass.length < 6) {
+      notify("error", "Password must be at least 6 characters.");
+      return;
+    }
+
+    const res = await approveAdmissionRequestAction(
+      req.id,
+      chosenEmail,
+      chosenPass,
+    );
+    if (res.error) {
+      notify("error", res.error);
+      return;
+    }
+
+    if (res.student) {
+      setStudents((prev) => [res.student as StudentRecord, ...prev]);
+    }
+    if (res.request) {
+      setAdmissionRequests((prev) =>
+        prev.map((r) =>
+          r.id === req.id ? (res.request as AdmissionRequest) : r,
+        ),
+      );
+    }
+    notify(
+      "success",
+      `Approved! Created login ${chosenEmail} for ${req.full_name}.`,
+    );
+  }
+
+  async function handleRejectAdmission(req: AdmissionRequest) {
+    if (!window.confirm(`Reject admission request for ${req.full_name}?`))
+      return;
+    const res = await rejectAdmissionRequestAction(req.id);
+    if (res.error) {
+      notify("error", res.error);
+      return;
+    }
+    if (res.request) {
+      setAdmissionRequests((prev) =>
+        prev.map((r) =>
+          r.id === req.id ? (res.request as AdmissionRequest) : r,
+        ),
+      );
+    }
+    notify("success", `Rejected request for ${req.full_name}.`);
   }
 
   async function handleCreateSubject(e: React.FormEvent) {
@@ -487,7 +808,7 @@ export default function AdminDashboardClient({
         title: subjectTitle.trim(),
         category: subjectDept,
         academic_year: subjectYear,
-        description: subjectDesc.trim(),
+        description: "",
         is_published: true,
       })
       .select()
@@ -495,19 +816,14 @@ export default function AdminDashboardClient({
 
     setSavingSubject(false);
     if (error || !data) {
-      notify("error", "Could not create subject. Please try again.");
+      notify("error", "Could not create subject.");
       return;
     }
-
     setCourses((prev) => [data, ...prev]);
     setSelectedCourseId(data.id);
     setSubjectTitle("");
-    setSubjectDesc("");
     setSection("materials");
-    notify(
-      "success",
-      `"${data.title}" published! Add videos, PDFs, or case notes below.`,
-    );
+    notify("success", `"${data.title}" published!`);
   }
 
   async function handleToggleVisibility(course: Course) {
@@ -516,12 +832,10 @@ export default function AdminDashboardClient({
       .from("courses")
       .update({ is_published: nextVisible })
       .eq("id", course.id);
-
     if (error) {
       notify("error", "Could not update visibility.");
       return;
     }
-
     setCourses((prev) =>
       prev.map((c) =>
         c.id === course.id ? { ...c, is_published: nextVisible } : c,
@@ -536,24 +850,15 @@ export default function AdminDashboardClient({
   }
 
   async function handleDeleteSubject(course: Course) {
-    if (
-      !window.confirm(
-        `Delete "${course.title}" and all study materials inside it?`,
-      )
-    ) {
-      return;
-    }
-
+    if (!window.confirm(`Delete "${course.title}" and its materials?`)) return;
     const { error } = await supabase
       .from("courses")
       .delete()
       .eq("id", course.id);
-
     if (error) {
       notify("error", "Could not delete subject.");
       return;
     }
-
     const remaining = courses.filter((c) => c.id !== course.id);
     setCourses(remaining);
     setLessons((prev) => prev.filter((l) => l.course_id !== course.id));
@@ -590,7 +895,6 @@ export default function AdminDashboardClient({
       notify("error", "Could not save study material.");
       return;
     }
-
     setLessons((prev) => [...prev, data]);
     setMaterialTitle("");
     setMaterialUrl("");
@@ -600,29 +904,32 @@ export default function AdminDashboardClient({
 
   async function handleDeleteMaterial(lesson: Lesson) {
     if (!window.confirm(`Remove "${lesson.title}"?`)) return;
-
     const { error } = await supabase
       .from("lessons")
       .delete()
       .eq("id", lesson.id);
-
     if (error) {
       notify("error", "Could not remove item.");
       return;
     }
-
     setLessons((prev) => prev.filter((l) => l.id !== lesson.id));
     notify("success", `"${lesson.title}" removed.`);
   }
 
+  // Dashboard Analytics & Stats Calculations
   const liveCoursesCount = courses.filter((c) => c.is_published).length;
   const liveReadinessPct =
     courses.length > 0
       ? Math.round((liveCoursesCount / courses.length) * 100)
       : 0;
-  const pendingCorrectionsCount = corrections.filter(
+
+  const pendingNameCorrections = corrections.filter(
     (c) => c.status === "pending",
   ).length;
+  const pendingAdmissions = admissionRequests.filter(
+    (r) => r.status === "pending",
+  ).length;
+  const totalPendingTickets = pendingNameCorrections + pendingAdmissions;
 
   const videoCount = lessons.filter((l) => l.content_type === "video").length;
   const pdfCount = lessons.filter((l) => l.content_type === "pdf").length;
@@ -632,8 +939,7 @@ export default function AdminDashboardClient({
   const notesCount = lessons.filter((l) => l.content_type === "notes").length;
 
   const yearStudentStats = useMemo(() => {
-    const years = ["1st Year", "2nd Year", "3rd Year", "4th Year"];
-    return years.map((yr) => ({
+    return ACADEMIC_YEARS.map((yr) => ({
       year: yr,
       students: students.filter((s) => s.academic_year === yr).length,
       subjects: courses.filter(
@@ -659,27 +965,44 @@ export default function AdminDashboardClient({
   const segCase = (caseCount / safeTotal) * donutCirc;
   const segNotes = (notesCount / safeTotal) * donutCirc;
 
-  const activeSubject = courses.find((c) => c.id === selectedCourseId) || null;
-  const activeMaterials = lessons.filter(
-    (l) => l.course_id === selectedCourseId,
-  );
-  const selectedTypeConfig =
-    MATERIAL_TYPES.find((m) => m.value === materialType) || MATERIAL_TYPES[0];
+  const availableBatches = useMemo(() => {
+    const set = new Set<string>([...savedCustomBatches, ...DEFAULT_BATCHES]);
+    students.forEach((s) => {
+      if (s.batch) set.add(s.batch);
+    });
+    return Array.from(set).sort();
+  }, [students, savedCustomBatches]);
 
   const filteredStudents = useMemo(() => {
     const q = (studentSearch || search).trim().toLowerCase();
-    if (!q) return students;
-    return students.filter(
-      (s) =>
+    return students.filter((s) => {
+      if (studentBatchFilter !== "All" && s.batch !== studentBatchFilter) {
+        return false;
+      }
+      if (
+        studentStatusFilter !== "All" &&
+        (s.academic_status || "active") !== studentStatusFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         s.full_name.toLowerCase().includes(q) ||
         (s.display_name || "").toLowerCase().includes(q) ||
         s.phone.toLowerCase().includes(q) ||
         s.personal_email.toLowerCase().includes(q) ||
         s.assigned_email.toLowerCase().includes(q) ||
         s.course_program.toLowerCase().includes(q) ||
-        s.academic_year.toLowerCase().includes(q),
-    );
-  }, [students, studentSearch, search]);
+        (s.batch || "").toLowerCase().includes(q)
+      );
+    });
+  }, [
+    students,
+    studentSearch,
+    search,
+    studentBatchFilter,
+    studentStatusFilter,
+  ]);
 
   const filteredCorrections = useMemo(() => {
     return corrections.filter((c) => {
@@ -708,6 +1031,13 @@ export default function AdminDashboardClient({
     );
   }, [courses, search]);
 
+  const activeSubject = courses.find((c) => c.id === selectedCourseId) || null;
+  const activeMaterials = lessons.filter(
+    (l) => l.course_id === selectedCourseId,
+  );
+  const selectedTypeConfig =
+    MATERIAL_TYPES.find((m) => m.value === materialType) || MATERIAL_TYPES[0];
+
   const navItems: {
     id: AdminSection;
     label: string;
@@ -717,11 +1047,12 @@ export default function AdminDashboardClient({
     { id: "dashboard", label: "Dashboard", count: null },
     { id: "new_id", label: "New ID Creation", count: null },
     { id: "all_students", label: "All Students", count: students.length },
+    { id: "faculty", label: "Faculty / Staff", count: teachers.length },
     {
       id: "corrections",
-      label: "Corrections",
-      count: pendingCorrectionsCount,
-      highlight: pendingCorrectionsCount > 0,
+      label: "Corrections & Requests",
+      count: totalPendingTickets,
+      highlight: totalPendingTickets > 0,
     },
     { id: "subjects", label: "Subjects", count: courses.length },
     { id: "materials", label: "Study Material", count: lessons.length },
@@ -729,6 +1060,8 @@ export default function AdminDashboardClient({
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#F8FAFC] text-slate-900">
+      <NursingLoader portalLabel="MGM Nursing Admin ERP" />
+
       {/* LEFT SIDEBAR: Fixed, Non-Scrollable, Collapses to Pure Icons */}
       <aside
         className={`flex h-full shrink-0 flex-col justify-between overflow-hidden border-r border-slate-200 bg-white transition-all duration-200 ${
@@ -782,7 +1115,7 @@ export default function AdminDashboardClient({
             </button>
           </div>
 
-          <nav className="mt-4 space-y-1.5 px-2.5">
+          <nav className="mt-4 space-y-1 px-2.5">
             {navItems.map((item) => {
               const isActive = section === item.id;
               return (
@@ -791,7 +1124,7 @@ export default function AdminDashboardClient({
                   type="button"
                   onClick={() => setSection(item.id)}
                   title={item.label}
-                  className={`relative flex w-full cursor-pointer items-center rounded-xl py-3 text-sm font-semibold transition ${
+                  className={`relative flex w-full cursor-pointer items-center rounded-xl py-2.5 text-sm font-semibold transition ${
                     leftCollapsed
                       ? "justify-center px-0"
                       : "justify-between px-3.5"
@@ -804,7 +1137,7 @@ export default function AdminDashboardClient({
                   <div className="flex items-center gap-3">
                     <NavIcon id={item.id} />
                     {!leftCollapsed && (
-                      <span className="whitespace-nowrap">{item.label}</span>
+                      <span className="truncate">{item.label}</span>
                     )}
                   </div>
 
@@ -833,10 +1166,31 @@ export default function AdminDashboardClient({
 
         <div className="space-y-2 border-t border-slate-100 p-3">
           <Link
+            href="/teacher"
+            target="_blank"
+            title="Preview Faculty Portal"
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold whitespace-nowrap text-slate-800 transition hover:bg-slate-50"
+          >
+            <svg
+              className="h-4 w-4 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
+              <path d="M6 12v5c3 3 9 3 12 0v-5" />
+            </svg>
+            {!leftCollapsed && <span>Faculty View</span>}
+          </Link>
+
+          <Link
             href="/student"
             target="_blank"
             title="Preview Student LMS"
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold whitespace-nowrap text-slate-800 transition hover:bg-slate-50"
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold whitespace-nowrap text-slate-800 transition hover:bg-slate-50"
           >
             <svg
               className="h-4 w-4 shrink-0"
@@ -858,7 +1212,7 @@ export default function AdminDashboardClient({
             type="button"
             onClick={handleLogout}
             title="Logout"
-            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-white transition hover:bg-slate-800"
+            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-3 py-2 text-xs font-semibold whitespace-nowrap text-white transition hover:bg-slate-800"
           >
             <svg
               className="h-4 w-4 shrink-0"
@@ -880,29 +1234,35 @@ export default function AdminDashboardClient({
 
       {/* MAIN WORKSPACE: Full Width, Scrollable */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Top Header Bar */}
         <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-6">
           <div className="relative max-w-md flex-1">
             <input
               type="search"
-              placeholder="Quick search students, tickets, or subjects..."
+              placeholder="Quick search students, faculty, tickets, or subjects..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
             />
           </div>
 
-          <div className="flex shrink-0 items-center gap-4">
+          <div className="flex shrink-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSection("faculty")}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold whitespace-nowrap text-slate-800 hover:bg-slate-50"
+            >
+              + Add Faculty
+            </button>
             <button
               type="button"
               onClick={() => setSection("new_id")}
               className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-[#6D28D9]"
             >
               <span>+</span>
-              <span>New ID Creation</span>
+              <span>New Student ID</span>
             </button>
 
-            <div className="flex items-center gap-2.5 border-l border-slate-200 pl-4">
+            <div className="flex items-center gap-2.5 border-l border-slate-200 pl-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#7C3AED] text-xs font-bold text-white">
                 AD
               </div>
@@ -914,7 +1274,6 @@ export default function AdminDashboardClient({
           </div>
         </header>
 
-        {/* Scrollable Content Area */}
         <main className="flex-1 overflow-y-auto p-6">
           {banner && (
             <div
@@ -943,11 +1302,13 @@ export default function AdminDashboardClient({
                     ? "New ID Creation"
                     : section === "all_students"
                       ? "All Students Directory"
-                      : section === "corrections"
-                        ? "Name & Profile Corrections"
-                        : section === "subjects"
-                          ? "Subjects & Curriculum"
-                          : "Study Materials & Uploads"}
+                      : section === "faculty"
+                        ? "Faculty & Staff Management"
+                        : section === "corrections"
+                          ? "Corrections & Admission Requests"
+                          : section === "subjects"
+                            ? "Subjects & Curriculum"
+                            : "Study Materials & Uploads"}
               </h1>
               <p className="mt-0.5 text-sm text-slate-500">
                 MGM Nursing ERP &amp; LMS — enterprise academic and learning
@@ -967,10 +1328,11 @@ export default function AdminDashboardClient({
           </div>
 
           {/* =========================================================
-              TAB 1: DASHBOARD (PURE ANALYTICS & STATS)
+              TAB 1: DASHBOARD (FULL RESTORED ANALYTICS, CHARTS & STATS)
           ========================================================= */}
           {section === "dashboard" && (
             <div className="space-y-6">
+              {/* 4 Vibrant KPI Cards */}
               <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div
                   onClick={() => setSection("all_students")}
@@ -985,41 +1347,48 @@ export default function AdminDashboardClient({
                       {students.length}
                     </span>
                     <span className="rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-semibold">
-                      Active IDs
+                      {
+                        students.filter(
+                          (s) => (s.academic_status || "active") === "active",
+                        ).length
+                      }{" "}
+                      Active
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  onClick={() => setSection("faculty")}
+                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#7C3AED] p-5 text-white transition hover:scale-[1.01]"
+                >
+                  <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#EC4899]/70" />
+                  <p className="relative text-xs font-medium text-purple-100">
+                    Faculty / Staff
+                  </p>
+                  <div className="relative mt-3 flex items-baseline gap-2.5">
+                    <span className="text-3xl font-bold">
+                      {teachers.length}
+                    </span>
+                    <span className="rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-semibold">
+                      Active Staff
                     </span>
                   </div>
                 </div>
 
                 <div
                   onClick={() => setSection("corrections")}
-                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#7C3AED] p-5 text-white transition hover:scale-[1.01]"
-                >
-                  <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#EC4899]/70" />
-                  <p className="relative text-xs font-medium text-purple-100">
-                    Correction Tickets
-                  </p>
-                  <div className="relative mt-3 flex items-baseline gap-2.5">
-                    <span className="text-3xl font-bold">
-                      {pendingCorrectionsCount}
-                    </span>
-                    <span className="rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-semibold">
-                      Pending
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  onClick={() => setSection("subjects")}
                   className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#2563EB] p-5 text-white transition hover:scale-[1.01]"
                 >
                   <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#14B8A6]" />
                   <p className="relative text-xs font-medium text-blue-100">
-                    Total Subjects
+                    Pending Requests
                   </p>
                   <div className="relative mt-3 flex items-baseline gap-2.5">
-                    <span className="text-3xl font-bold">{courses.length}</span>
+                    <span className="text-3xl font-bold">
+                      {totalPendingTickets}
+                    </span>
                     <span className="rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-semibold">
-                      {liveCoursesCount} Live
+                      {pendingAdmissions} New • {pendingNameCorrections} Fixes
                     </span>
                   </div>
                 </div>
@@ -1035,12 +1404,13 @@ export default function AdminDashboardClient({
                   <div className="relative mt-3 flex items-baseline gap-2.5">
                     <span className="text-3xl font-bold">{lessons.length}</span>
                     <span className="rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-semibold">
-                      {videoCount} Videos
+                      {courses.length} Subjects
                     </span>
                   </div>
                 </div>
               </section>
 
+              {/* Middle Analytics Row: Curriculum Readiness Gauge + Year-Wise Bar Chart */}
               <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
                 <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-4">
                   <div>
@@ -1178,6 +1548,7 @@ export default function AdminDashboardClient({
                 </div>
               </section>
 
+              {/* Bottom Analytics Row: Content Mix Donut + Recent Students + Pending Requests */}
               <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
                 <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-4">
                   <h2 className="text-base font-bold text-slate-900">
@@ -1343,10 +1714,10 @@ export default function AdminDashboardClient({
                   <div className="mb-4 flex items-center justify-between">
                     <div>
                       <h2 className="text-base font-bold text-slate-900">
-                        Pending Corrections
+                        Pending Tickets &amp; Requests
                       </h2>
                       <p className="text-xs text-slate-500">
-                        Student name change tickets
+                        Name fixes &amp; teacher student requests
                       </p>
                     </div>
                     <button
@@ -1354,20 +1725,36 @@ export default function AdminDashboardClient({
                       onClick={() => setSection("corrections")}
                       className="cursor-pointer text-xs font-bold text-[#7C3AED] hover:underline"
                     >
-                      Open Tickets →
+                      Open All →
                     </button>
                   </div>
 
-                  {corrections.filter((c) => c.status === "pending").length ===
-                  0 ? (
+                  {totalPendingTickets === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
-                      All clear! No pending correction requests.
+                      All clear! No pending correction or admission requests.
                     </div>
                   ) : (
-                    <div className="space-y-3">
+                    <div className="space-y-2.5">
+                      {admissionRequests
+                        .filter((r) => r.status === "pending")
+                        .slice(0, 2)
+                        .map((req) => (
+                          <div
+                            key={req.id}
+                            onClick={() => setSection("corrections")}
+                            className="cursor-pointer rounded-xl border border-purple-100 bg-[#F4F0FF]/50 p-3 transition hover:border-purple-300"
+                          >
+                            <p className="truncate text-xs font-bold text-slate-900">
+                              New Student: {req.full_name}
+                            </p>
+                            <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                              By {req.teacher_name} • {req.course_program}
+                            </p>
+                          </div>
+                        ))}
                       {corrections
                         .filter((c) => c.status === "pending")
-                        .slice(0, 4)
+                        .slice(0, 2)
                         .map((req) => (
                           <div
                             key={req.id}
@@ -1393,7 +1780,7 @@ export default function AdminDashboardClient({
           )}
 
           {/* =========================================================
-              TAB 2: NEW ID CREATION (FORM ONLY)
+              TAB 2: NEW STUDENT ID CREATION (WITH CUSTOM BATCH AUTO-SAVE)
           ========================================================= */}
           {section === "new_id" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-6">
@@ -1403,8 +1790,8 @@ export default function AdminDashboardClient({
                     Assign New Student Account (@mgmccsitcoc.com)
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Creates a real login ID and saves the student&apos;s
-                    academic details in All Students.
+                    Assign login ID, nursing course, academic year, and batch
+                    (3-year or 4-year). Custom batches auto-save for future use.
                   </p>
                 </div>
                 <button
@@ -1428,10 +1815,9 @@ export default function AdminDashboardClient({
                       placeholder="e.g., Priya Sharma"
                       value={studentName}
                       onChange={(e) => handleStudentNameChange(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
                     />
                   </div>
-
                   <div>
                     <label className="mb-1.5 block text-xs font-bold text-slate-700">
                       Phone Number *
@@ -1442,27 +1828,26 @@ export default function AdminDashboardClient({
                       placeholder="e.g., 9876543210"
                       value={studentPhone}
                       onChange={(e) => setStudentPhone(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
                     />
                   </div>
-
                   <div>
                     <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                      Original Personal Email *
+                      Personal Email *
                     </label>
                     <input
                       type="email"
                       required
-                      placeholder="e.g., priya.sharma@gmail.com"
+                      placeholder="e.g., priya@gmail.com"
                       value={studentPersonalEmail}
                       onChange={(e) => setStudentPersonalEmail(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-                  <div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
+                  <div className="md:col-span-2">
                     <label className="mb-1.5 block text-xs font-bold text-slate-700">
                       Assigned LMS Email ID *
                     </label>
@@ -1475,25 +1860,38 @@ export default function AdminDashboardClient({
                         setEmailManuallyEdited(true);
                         setStudentAssignedEmail(e.target.value);
                       }}
-                      className="w-full rounded-xl border border-purple-300 bg-[#F4F0FF] px-3.5 py-2.5 text-sm font-semibold text-[#5B21B6] placeholder:text-purple-400 outline-none focus:border-[#7C3AED]"
+                      className="w-full rounded-xl border border-purple-300 bg-[#F4F0FF] px-3.5 py-2.5 text-sm font-semibold text-[#5B21B6] outline-none focus:border-[#7C3AED]"
                     />
                   </div>
-
                   <div>
                     <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                      Login Password *
+                      Password *
                     </label>
                     <input
                       type="text"
                       required
                       minLength={6}
-                      placeholder="Min 6 characters"
                       value={studentPassword}
                       onChange={(e) => setStudentPassword(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
                     />
                   </div>
-
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                      Nursing Course *
+                    </label>
+                    <select
+                      value={studentProgram}
+                      onChange={(e) => setStudentProgram(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                    >
+                      {NURSING_PROGRAMS.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <div>
                     <label className="mb-1.5 block text-xs font-bold text-slate-700">
                       Academic Year *
@@ -1503,32 +1901,59 @@ export default function AdminDashboardClient({
                       onChange={(e) => setStudentYear(e.target.value)}
                       className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
                     >
-                      {ACADEMIC_YEARS.filter((y) => y !== "All Years").map(
-                        (yr) => (
-                          <option key={yr} value={yr}>
-                            {yr}
-                          </option>
-                        ),
-                      )}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                      Course / Program *
-                    </label>
-                    <select
-                      value={studentProgram}
-                      onChange={(e) => setStudentProgram(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
-                    >
-                      {NURSING_COURSES.map((prog) => (
-                        <option key={prog} value={prog}>
-                          {prog}
+                      {ACADEMIC_YEARS.map((yr) => (
+                        <option key={yr} value={yr}>
+                          {yr}
                         </option>
                       ))}
                     </select>
                   </div>
+                </div>
+
+                {/* Batch Selector + Manual Custom Batch Auto-Save */}
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                      Batch (3-Year / 4-Year / Custom) *
+                    </label>
+                    <select
+                      value={isAddingCustomBatch ? "__custom__" : studentBatch}
+                      onChange={(e) => {
+                        if (e.target.value === "__custom__") {
+                          setIsAddingCustomBatch(true);
+                        } else {
+                          setIsAddingCustomBatch(false);
+                          setStudentBatch(e.target.value);
+                        }
+                      }}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-[#7C3AED]"
+                    >
+                      {availableBatches.map((b) => (
+                        <option key={b} value={b}>
+                          Batch {b}
+                        </option>
+                      ))}
+                      <option value="__custom__">
+                        + Add Custom Batch Manually...
+                      </option>
+                    </select>
+                  </div>
+
+                  {isAddingCustomBatch && (
+                    <div className="md:col-span-2">
+                      <label className="mb-1.5 block text-xs font-bold text-[#6D28D9]">
+                        Type New Batch (Auto-saved for future students) *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g., 2026-2030 or 2027-2030"
+                        value={customBatchInput}
+                        onChange={(e) => setCustomBatchInput(e.target.value)}
+                        className="w-full rounded-xl border border-purple-300 bg-[#F4F0FF]/50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-[#7C3AED]"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <button
@@ -1545,181 +1970,674 @@ export default function AdminDashboardClient({
           )}
 
           {/* =========================================================
-              TAB 3: ALL STUDENTS (DEDICATED DIRECTORY + SEARCH + FULL EDIT)
+              TAB 3: ALL STUDENTS + BATCH AUTO-PROMOTION
           ========================================================= */}
           {section === "all_students" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6">
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    All Students ({filteredStudents.length})
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Search by student name, phone number, or email. Click Edit
-                    to update official or LMS display names.
-                  </p>
-                </div>
+            <div className="space-y-6">
+              <div className="rounded-2xl border border-purple-200 bg-[#F4F0FF]/50 p-5">
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                  <div>
+                    <h2 className="text-sm font-bold text-[#5B21B6]">
+                      Auto-Promote Batch to Next Academic Year
+                    </h2>
+                    <p className="text-xs text-slate-600">
+                      Promotes all <strong>Active</strong> students in the
+                      selected batch automatically. Final-year students are
+                      marked <strong>Passed</strong>; students marked{" "}
+                      <strong>Repeated</strong> stay untouched for migration.
+                    </p>
+                  </div>
 
-                <div className="flex w-full max-w-md items-center gap-2">
-                  <input
-                    type="search"
-                    placeholder="Search by Name, Phone No., or Email..."
-                    value={studentSearch}
-                    onChange={(e) => setStudentSearch(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
-                  />
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <select
+                      value={promoteBatch}
+                      onChange={(e) => setPromoteBatch(e.target.value)}
+                      className="rounded-xl border border-purple-300 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                    >
+                      {availableBatches.map((b) => (
+                        <option key={b} value={b}>
+                          Batch {b}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={promoteFinalYear}
+                      onChange={(e) =>
+                        setPromoteFinalYear(
+                          e.target.value as "3rd Year" | "4th Year",
+                        )
+                      }
+                      className="rounded-xl border border-purple-300 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                    >
+                      <option value="4th Year">
+                        4-Year Degree (Default: 4th Year Final)
+                      </option>
+                      <option value="3rd Year">
+                        3-Year Course (3rd Year Final)
+                      </option>
+                    </select>
+
+                    <button
+                      type="button"
+                      disabled={promoting}
+                      onClick={handlePromoteBatch}
+                      className="cursor-pointer rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                    >
+                      {promoting ? "Promoting..." : "Promote Active Batch"}
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
-                    <tr>
-                      <th className="px-4 py-3">
-                        Official Name &amp; LMS Display
-                      </th>
-                      <th className="px-4 py-3">Assigned Login ID</th>
-                      <th className="px-4 py-3">Personal Email</th>
-                      <th className="px-4 py-3">Phone</th>
-                      <th className="px-4 py-3">Year &amp; Course</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 bg-white">
-                    <tr className="bg-slate-50/70">
-                      <td className="px-4 py-3 font-semibold text-slate-700">
-                        Universal Test Student
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs font-bold text-[#6D28D9]">
-                        students@mgmccsitcoc.com
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-500">
-                        Default Testing Account
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-500">—</td>
-                      <td className="px-4 py-3">
-                        <span className="rounded-md bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">
-                          All Years • Testing
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right text-xs font-semibold text-slate-400">
-                        Built-in
-                      </td>
-                    </tr>
+              <div className="rounded-2xl border border-slate-200 bg-white p-6">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">
+                      All Students ({filteredStudents.length})
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Search by name, phone, email, or filter by batch and
+                      status.
+                    </p>
+                  </div>
 
-                    {filteredStudents.length === 0 ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="search"
+                      placeholder="Search Name, Phone, Email..."
+                      value={studentSearch}
+                      onChange={(e) => setStudentSearch(e.target.value)}
+                      className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-[#7C3AED]"
+                    />
+                    <select
+                      value={studentBatchFilter}
+                      onChange={(e) => setStudentBatchFilter(e.target.value)}
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                    >
+                      <option value="All">All Batches</option>
+                      {availableBatches.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={studentStatusFilter}
+                      onChange={(e) => setStudentStatusFilter(e.target.value)}
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                    >
+                      <option value="All">All Statuses</option>
+                      <option value="active">Active</option>
+                      <option value="passed">Passed</option>
+                      <option value="repeated">Repeated</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
                       <tr>
-                        <td
-                          colSpan={6}
-                          className="px-4 py-8 text-center text-sm text-slate-500"
-                        >
-                          No matching students found.
+                        <th className="px-4 py-3">
+                          Student &amp; Display Name
+                        </th>
+                        <th className="px-4 py-3">Assigned ID</th>
+                        <th className="px-4 py-3">Phone</th>
+                        <th className="px-4 py-3">Course / Year / Batch</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      <tr className="bg-slate-50/70">
+                        <td className="px-4 py-3 font-semibold text-slate-700">
+                          Universal Test Student
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs font-bold text-[#6D28D9]">
+                          students@mgmccsitcoc.com
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-500">—</td>
+                        <td className="px-4 py-3">
+                          <span className="rounded-md bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                            All Years • Testing
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-[11px] font-bold uppercase text-slate-600">
+                            Test
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right text-xs font-semibold text-slate-400">
+                          Built-in
                         </td>
                       </tr>
-                    ) : (
-                      filteredStudents.map((st) => (
-                        <tr key={st.id} className="hover:bg-slate-50/60">
-                          <td className="px-4 py-3">
-                            <p className="font-bold text-slate-900">
-                              {st.full_name}
-                            </p>
-                            {st.display_name &&
-                              st.display_name !== st.full_name && (
-                                <p className="text-[11px] font-medium text-[#6D28D9]">
-                                  LMS Display: {st.display_name}
-                                </p>
-                              )}
-                          </td>
-                          <td className="px-4 py-3 font-mono text-xs font-bold text-[#6D28D9]">
-                            {st.assigned_email}
-                          </td>
-                          <td className="px-4 py-3 text-xs text-slate-600">
-                            {st.personal_email}
-                          </td>
-                          <td className="px-4 py-3 text-xs font-medium text-slate-700">
-                            {st.phone}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="rounded-md bg-[#F4F0FF] px-2.5 py-1 text-xs font-semibold text-[#6D28D9]">
-                              {st.academic_year} • {st.course_program}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <div className="inline-flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => openEditModal(st)}
-                                className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteStudent(st)}
-                                className="cursor-pointer rounded-lg px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50"
-                              >
-                                Remove
-                              </button>
-                            </div>
+
+                      {filteredStudents.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={6}
+                            className="px-4 py-8 text-center text-sm text-slate-500"
+                          >
+                            No matching students found.
                           </td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                      ) : (
+                        filteredStudents.map((st) => {
+                          const status = st.academic_status || "active";
+                          return (
+                            <tr key={st.id} className="hover:bg-slate-50/60">
+                              <td className="px-4 py-3">
+                                <p className="font-bold text-slate-900">
+                                  {st.full_name}
+                                </p>
+                                {st.display_name &&
+                                  st.display_name !== st.full_name && (
+                                    <p className="text-[11px] text-[#6D28D9]">
+                                      Display: {st.display_name}
+                                    </p>
+                                  )}
+                              </td>
+                              <td className="px-4 py-3 font-mono text-xs font-bold text-[#6D28D9]">
+                                {st.assigned_email}
+                              </td>
+                              <td className="px-4 py-3 text-xs text-slate-700">
+                                {st.phone}
+                              </td>
+                              <td className="px-4 py-3 text-xs">
+                                <span className="font-semibold text-slate-900">
+                                  {st.course_program}
+                                </span>{" "}
+                                • {st.academic_year}
+                                <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
+                                  {st.batch || "2026-2030"}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3">
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                                    status === "passed"
+                                      ? "bg-emerald-100 text-emerald-800"
+                                      : status === "repeated"
+                                        ? "bg-amber-100 text-amber-800"
+                                        : "bg-blue-100 text-blue-800"
+                                  }`}
+                                >
+                                  {status}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                <div className="inline-flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditModal(st)}
+                                    className="cursor-pointer rounded-lg border border-slate-200 px-3 py-1 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteStudent(st)}
+                                    className="cursor-pointer text-xs font-semibold text-red-600 hover:underline"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           )}
 
           {/* =========================================================
-              TAB 4: CORRECTIONS (STUDENT NAME CHANGE TICKETS)
+              TAB 4: FACULTY / STAFF (MULTI-DEPT, MULTI-YEAR, MULTI-SUBJECT)
           ========================================================= */}
-          {section === "corrections" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6">
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
-                <div>
+          {section === "faculty" && (
+            <div className="space-y-6">
+              <div className="rounded-2xl border border-slate-200 bg-white p-6">
+                <div className="mb-5 border-b border-slate-100 pb-4">
                   <h2 className="text-base font-bold text-slate-900">
-                    Correction Tickets ({filteredCorrections.length})
+                    Add New Faculty / Staff
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Review student naming or profile fix requests submitted from
-                    their Settings page.
+                    Assign a faculty login ID and map multiple nursing
+                    departments, years, and subjects.
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {(["all", "pending", "completed"] as const).map((tab) => (
-                    <button
-                      key={tab}
-                      type="button"
-                      onClick={() => setCorrectionFilter(tab)}
-                      className={`cursor-pointer rounded-xl px-3.5 py-1.5 text-xs font-bold capitalize transition ${
-                        correctionFilter === tab
-                          ? "bg-[#7C3AED] text-white"
-                          : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                      }`}
-                    >
-                      {tab}
-                    </button>
-                  ))}
-                </div>
+                <form onSubmit={handleCreateTeacher} className="space-y-5">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                        Staff Full Name *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g., Prof. Meera Deshmukh"
+                        value={staffFullName}
+                        onChange={(e) => handleStaffNameChange(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                        Display Name (Shown on Portal) *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g., Prof. Deshmukh"
+                        value={staffDisplayName}
+                        onChange={(e) => setStaffDisplayName(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                        Phone Number *
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        placeholder="e.g., 9876543210"
+                        value={staffPhone}
+                        onChange={(e) => setStaffPhone(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                        Personal Email *
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        placeholder="faculty@gmail.com"
+                        value={staffPersonalEmail}
+                        onChange={(e) => setStaffPersonalEmail(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                        Assigned Email ID *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="faculty@mgmccsitcoc.com"
+                        value={staffAssignedEmail}
+                        onChange={(e) => {
+                          setStaffEmailEdited(true);
+                          setStaffAssignedEmail(e.target.value);
+                        }}
+                        className="w-full rounded-xl border border-purple-300 bg-[#F4F0FF] px-3.5 py-2.5 text-sm font-semibold text-[#5B21B6] outline-none focus:border-[#7C3AED]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                        Login Password *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        minLength={6}
+                        value={staffPassword}
+                        onChange={(e) => setStaffPassword(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                        Designation
+                      </label>
+                      <input
+                        type="text"
+                        value={staffDesignation}
+                        onChange={(e) => setStaffDesignation(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-slate-900">
+                          Assigned Nursing Classes, Years &amp; Subjects
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Add multiple rows if this faculty teaches across
+                          different programs (e.g., B.Sc. Nursing + GNM
+                          Nursing).
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={addAssignmentRow}
+                        className="cursor-pointer rounded-lg bg-[#7C3AED] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#6D28D9]"
+                      >
+                        + Add Another Class / Dept
+                      </button>
+                    </div>
+
+                    <div className="space-y-3">
+                      {assignments.map((row, idx) => (
+                        <div
+                          key={idx}
+                          className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 md:grid-cols-12"
+                        >
+                          <div className="md:col-span-3">
+                            <label className="mb-1 block text-[11px] font-bold text-slate-500">
+                              Course / Department
+                            </label>
+                            <select
+                              value={row.department}
+                              onChange={(e) =>
+                                updateAssignmentDept(idx, e.target.value)
+                              }
+                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900"
+                            >
+                              {NURSING_DEPARTMENTS.map((d) => (
+                                <option key={d} value={d}>
+                                  {d}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="md:col-span-4">
+                            <label className="mb-1 block text-[11px] font-bold text-slate-500">
+                              Years Taught (Select Multiple)
+                            </label>
+                            <div className="flex flex-wrap gap-1.5">
+                              {ACADEMIC_YEARS.map((yr) => {
+                                const selected = row.years.includes(yr);
+                                return (
+                                  <button
+                                    key={yr}
+                                    type="button"
+                                    onClick={() =>
+                                      toggleAssignmentYear(idx, yr)
+                                    }
+                                    className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
+                                      selected
+                                        ? "bg-[#7C3AED] text-white"
+                                        : "border border-slate-200 bg-slate-50 text-slate-600"
+                                    }`}
+                                  >
+                                    {yr}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="md:col-span-4">
+                            <label className="mb-1 block text-[11px] font-bold text-slate-500">
+                              Subjects (Comma separated)
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="e.g., Anatomy, Pharmacology, ICU Care"
+                              value={row.subjects}
+                              onChange={(e) =>
+                                updateAssignmentSubjects(idx, e.target.value)
+                              }
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#7C3AED]"
+                            />
+                          </div>
+
+                          <div className="flex justify-end md:col-span-1">
+                            {assignments.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => removeAssignmentRow(idx)}
+                                className="cursor-pointer rounded-lg px-2 py-1 text-xs font-bold text-red-600 hover:bg-red-50"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={creatingTeacher}
+                    className="cursor-pointer rounded-xl bg-[#0F172A] px-6 py-3 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {creatingTeacher
+                      ? "Creating Faculty Account..."
+                      : "+ Create Faculty Account"}
+                  </button>
+                </form>
               </div>
 
-              {filteredCorrections.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 p-10 text-center text-sm text-slate-500">
-                  No correction tickets found in this view.
+              <div className="rounded-2xl border border-slate-200 bg-white p-6">
+                <h2 className="mb-4 text-base font-bold text-slate-900">
+                  All Faculty / Staff ({teachers.length})
+                </h2>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
+                      <tr>
+                        <th className="px-4 py-3">Staff Name</th>
+                        <th className="px-4 py-3">Assigned Login ID</th>
+                        <th className="px-4 py-3">Phone</th>
+                        <th className="px-4 py-3">
+                          Assigned Classes &amp; Subjects
+                        </th>
+                        <th className="px-4 py-3 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      {teachers.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={5}
+                            className="px-4 py-8 text-center text-sm text-slate-500"
+                          >
+                            No faculty accounts added yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        teachers.map((t) => (
+                          <tr key={t.id}>
+                            <td className="px-4 py-3">
+                              <p className="font-bold text-slate-900">
+                                {t.full_name}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                Display: {t.display_name || t.full_name} •{" "}
+                                {t.designation}
+                              </p>
+                            </td>
+                            <td className="px-4 py-3 font-mono text-xs font-bold text-[#6D28D9]">
+                              {t.assigned_email}
+                            </td>
+                            <td className="px-4 py-3 text-xs text-slate-700">
+                              {t.phone}
+                            </td>
+                            <td className="px-4 py-3">
+                              {t.assigned_classes &&
+                              t.assigned_classes.length > 0 ? (
+                                <div className="space-y-1">
+                                  {t.assigned_classes.map((a, i) => (
+                                    <div
+                                      key={i}
+                                      className="rounded-md bg-[#F4F0FF] px-2 py-1 text-[11px] text-[#5B21B6]"
+                                    >
+                                      <strong>{a.department}</strong> (
+                                      {a.years.join(", ")})
+                                      {a.subjects ? ` — ${a.subjects}` : ""}
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-xs text-slate-500">
+                                  {t.department}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteTeacher(t)}
+                                className="cursor-pointer text-xs font-semibold text-red-600 hover:underline"
+                              >
+                                Remove
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
                 </div>
-              ) : (
-                <div className="space-y-3">
-                  {filteredCorrections.map((req) => (
-                    <div
-                      key={req.id}
-                      className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
+              </div>
+            </div>
+          )}
+
+          {/* =========================================================
+              TAB 5: CORRECTIONS & REQUESTS (1 ROW, 2 COLUMNS)
+          ========================================================= */}
+          {section === "corrections" && (
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+              {/* LEFT COLUMN: New Student Requests from Teachers */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-6">
+                <h2 className="text-base font-bold text-slate-900">
+                  New Student Requests from Teachers ({admissionRequests.length}
+                  )
+                </h2>
+                <p className="mb-4 text-xs text-slate-500">
+                  Verify teacher-submitted student details and click Approve to
+                  generate their login ID automatically.
+                </p>
+
+                {admissionRequests.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+                    No new student requests from faculty yet.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {admissionRequests.map((req) => (
+                      <div
+                        key={req.id}
+                        className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 p-4"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                                req.status === "pending"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : req.status === "approved"
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : "bg-red-100 text-red-700"
+                              }`}
+                            >
+                              {req.status}
+                            </span>
+                            <span className="text-xs text-slate-500">
+                              By {req.teacher_name}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-sm font-bold text-slate-900">
+                            {req.full_name} • {req.course_program} (
+                            {req.academic_year}, Batch {req.batch})
+                          </p>
+                          <p className="text-xs text-slate-600">
+                            Phone: {req.phone} • Email: {req.personal_email}
+                          </p>
+                          {req.notes && (
+                            <p className="mt-1 text-xs text-slate-500">
+                              Note: {req.notes}
+                            </p>
+                          )}
+                        </div>
+
+                        {req.status === "pending" && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handleApproveAdmission(req)}
+                              className="cursor-pointer rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                            >
+                              Verify &amp; Create Student ID
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRejectAdmission(req)}
+                              className="cursor-pointer rounded-xl border border-red-200 bg-white px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* RIGHT COLUMN: Student Name Correction Tickets */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-6">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">
+                      Student Name Correction Tickets (
+                      {filteredCorrections.length})
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Submitted by students from their Settings page.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {(["all", "pending", "completed"] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setCorrectionFilter(tab)}
+                        className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold capitalize transition ${
+                          correctionFilter === tab
+                            ? "bg-[#7C3AED] text-white"
+                            : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        {tab}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {filteredCorrections.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+                    No name correction tickets in this view.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {filteredCorrections.map((req) => (
+                      <div
+                        key={req.id}
+                        className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 p-4"
+                      >
+                        <div>
                           <span
-                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
                               req.status === "pending"
                                 ? "bg-amber-100 text-amber-800"
                                 : "bg-emerald-100 text-emerald-800"
@@ -1727,74 +2645,72 @@ export default function AdminDashboardClient({
                           >
                             {req.status}
                           </span>
-                          <span className="font-mono text-xs font-semibold text-slate-500">
+                          <p className="mt-1.5 text-sm font-bold text-slate-900">
+                            {req.current_name} →{" "}
+                            <span className="text-[#6D28D9]">
+                              {req.requested_name}
+                            </span>
+                          </p>
+                          <p className="text-xs text-slate-500">
                             {req.student_email}
-                          </span>
+                            {req.issue_details ? ` • ${req.issue_details}` : ""}
+                          </p>
                         </div>
 
-                        <p className="mt-2 text-sm font-bold text-slate-900">
-                          Current:{" "}
-                          <span className="font-normal text-slate-600">
-                            {req.current_name}
-                          </span>{" "}
-                          → Requested:{" "}
-                          <span className="text-[#6D28D9]">
-                            {req.requested_name}
-                          </span>
-                        </p>
-
-                        {req.issue_details && (
-                          <p className="mt-1 text-xs text-slate-600">
-                            Note: {req.issue_details}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        {req.status === "pending" ? (
-                          <>
-                            {req.student_id && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          {req.status === "pending" ? (
+                            <>
+                              {req.student_id && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleCorrectionAction(
+                                      req,
+                                      "completed",
+                                      true,
+                                    )
+                                  }
+                                  className="cursor-pointer rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white"
+                                >
+                                  Apply Name &amp; Complete
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() =>
-                                  handleCorrectionAction(req, "completed", true)
+                                  handleCorrectionAction(
+                                    req,
+                                    "completed",
+                                    false,
+                                  )
                                 }
-                                className="cursor-pointer rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-emerald-700"
+                                className="cursor-pointer rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-700"
                               >
-                                Apply Name &amp; Complete
+                                Mark Completed
                               </button>
-                            )}
+                            </>
+                          ) : (
                             <button
                               type="button"
                               onClick={() =>
-                                handleCorrectionAction(req, "completed", false)
+                                handleCorrectionAction(req, "pending", false)
                               }
-                              className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                              className="cursor-pointer rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600"
                             >
-                              Mark Completed
+                              Reopen
                             </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleCorrectionAction(req, "pending", false)
-                            }
-                            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                          >
-                            Reopen Ticket
-                          </button>
-                        )}
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
           {/* =========================================================
-              TAB 5: SUBJECTS MANAGEMENT
+              TAB 6: SUBJECTS MANAGEMENT
           ========================================================= */}
           {section === "subjects" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-6">
@@ -1815,14 +2731,14 @@ export default function AdminDashboardClient({
                   placeholder="New subject name..."
                   value={subjectTitle}
                   onChange={(e) => setSubjectTitle(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
+                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
                 />
                 <select
                   value={subjectDept}
                   onChange={(e) => setSubjectDept(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900"
                 >
-                  {DEPARTMENTS.map((d) => (
+                  {NURSING_DEPARTMENTS.map((d) => (
                     <option key={d} value={d}>
                       {d}
                     </option>
@@ -1831,9 +2747,9 @@ export default function AdminDashboardClient({
                 <select
                   value={subjectYear}
                   onChange={(e) => setSubjectYear(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900"
                 >
-                  {ACADEMIC_YEARS.map((y) => (
+                  {SUBJECT_YEARS.map((y) => (
                     <option key={y} value={y}>
                       {y}
                     </option>
@@ -1926,7 +2842,7 @@ export default function AdminDashboardClient({
           )}
 
           {/* =========================================================
-              TAB 6: STUDY MATERIALS & UPLOADS
+              TAB 7: STUDY MATERIALS & UPLOADS
           ========================================================= */}
           {section === "materials" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-6">
@@ -1959,23 +2875,20 @@ export default function AdminDashboardClient({
               </div>
 
               <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                {MATERIAL_TYPES.map((item) => {
-                  const chosen = materialType === item.value;
-                  return (
-                    <button
-                      key={item.value}
-                      type="button"
-                      onClick={() => setMaterialType(item.value)}
-                      className={`cursor-pointer rounded-xl border px-3 py-3 text-center text-xs font-bold transition ${
-                        chosen
-                          ? "border-[#7C3AED] bg-[#F4F0FF] text-[#5B21B6]"
-                          : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
+                {MATERIAL_TYPES.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    onClick={() => setMaterialType(item.value)}
+                    className={`cursor-pointer rounded-xl border px-3 py-3 text-center text-xs font-bold transition ${
+                      materialType === item.value
+                        ? "border-[#7C3AED] bg-[#F4F0FF] text-[#5B21B6]"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
               </div>
 
               <form onSubmit={handleAddMaterial} className="space-y-3">
@@ -1987,7 +2900,7 @@ export default function AdminDashboardClient({
                     placeholder="Title for students (e.g., Vital Signs Demo)"
                     value={materialTitle}
                     onChange={(e) => setMaterialTitle(e.target.value)}
-                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED] disabled:bg-slate-50"
+                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED] disabled:bg-slate-50"
                   />
                   <input
                     type="url"
@@ -1995,19 +2908,17 @@ export default function AdminDashboardClient({
                     placeholder={selectedTypeConfig.urlPlaceholder}
                     value={materialUrl}
                     onChange={(e) => setMaterialUrl(e.target.value)}
-                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED] disabled:bg-slate-50"
+                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED] disabled:bg-slate-50"
                   />
                 </div>
-
                 <textarea
                   rows={3}
                   disabled={!selectedCourseId}
                   placeholder="Instructions, clinical case scenario, or written study notes..."
                   value={materialNotes}
                   onChange={(e) => setMaterialNotes(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED] disabled:bg-slate-50"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED] disabled:bg-slate-50"
                 />
-
                 <button
                   type="submit"
                   disabled={savingMaterial || !selectedCourseId}
@@ -2082,14 +2993,14 @@ export default function AdminDashboardClient({
         </footer>
       </div>
 
-      {/* EDIT STUDENT MODAL (Full Admin Editing Rights) */}
+      {/* EDIT STUDENT MODAL (Full Admin Editing + Batch Migration & Repeater Status) */}
       {editingStudent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
-                  Edit Student Details
+                  Edit Student &amp; Academic Status
                 </h2>
                 <p className="font-mono text-xs text-[#6D28D9]">
                   {editingStudent.assigned_email}
@@ -2105,7 +3016,7 @@ export default function AdminDashboardClient({
             </div>
 
             <form onSubmit={handleSaveStudentEdit} className="space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
                     Official Full Name *
@@ -2115,7 +3026,7 @@ export default function AdminDashboardClient({
                     required
                     value={editFullName}
                     onChange={(e) => setEditFullName(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                   />
                 </div>
                 <div>
@@ -2127,21 +3038,21 @@ export default function AdminDashboardClient({
                     required
                     value={editDisplayName}
                     onChange={(e) => setEditDisplayName(e.target.value)}
-                    className="w-full rounded-xl border border-purple-300 bg-[#F4F0FF]/50 px-3.5 py-2.5 text-sm font-semibold text-[#5B21B6] outline-none focus:border-[#7C3AED]"
+                    className="w-full rounded-xl border border-purple-300 bg-[#F4F0FF]/50 px-3 py-2 text-sm font-semibold text-[#5B21B6]"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
-                    Phone Number
+                    Phone
                   </label>
                   <input
                     type="tel"
                     value={editPhone}
                     onChange={(e) => setEditPhone(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                   />
                 </div>
                 <div>
@@ -2152,12 +3063,28 @@ export default function AdminDashboardClient({
                     type="email"
                     value={editPersonalEmail}
                     onChange={(e) => setEditPersonalEmail(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    Nursing Course
+                  </label>
+                  <select
+                    value={editProgram}
+                    onChange={(e) => setEditProgram(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900"
+                  >
+                    {NURSING_PROGRAMS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
                     Academic Year
@@ -2165,32 +3092,52 @@ export default function AdminDashboardClient({
                   <select
                     value={editYear}
                     onChange={(e) => setEditYear(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900"
                   >
-                    {ACADEMIC_YEARS.filter((y) => y !== "All Years").map(
-                      (yr) => (
-                        <option key={yr} value={yr}>
-                          {yr}
-                        </option>
-                      ),
-                    )}
+                    {ACADEMIC_YEARS.map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
-                    Course / Program
+                    Batch (Migrate if repeated)
                   </label>
                   <select
-                    value={editProgram}
-                    onChange={(e) => setEditProgram(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                    value={editBatch}
+                    onChange={(e) => setEditBatch(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900"
                   >
-                    {NURSING_COURSES.map((prog) => (
-                      <option key={prog} value={prog}>
-                        {prog}
+                    {availableBatches.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Academic Status
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(["active", "repeated", "passed"] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setEditStatus(st)}
+                      className={`cursor-pointer rounded-xl border py-2 text-xs font-bold capitalize ${
+                        editStatus === st
+                          ? "border-[#7C3AED] bg-[#F4F0FF] text-[#5B21B6]"
+                          : "border-slate-200 bg-white text-slate-600"
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -2198,14 +3145,14 @@ export default function AdminDashboardClient({
                 <button
                   type="button"
                   onClick={() => setEditingStudent(null)}
-                  className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingEdit}
-                  className="cursor-pointer rounded-xl bg-[#7C3AED] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                  className="cursor-pointer rounded-xl bg-[#7C3AED] px-5 py-2 text-xs font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
                 >
                   {savingEdit ? "Saving..." : "Save Changes"}
                 </button>

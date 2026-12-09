@@ -70,6 +70,8 @@ export default function LoginPage() {
 
       if (profile?.role === "admin") {
         router.push("/admin");
+      } else if (profile?.role === "teacher") {
+        router.push("/teacher");
       } else {
         router.push("/student");
       }
@@ -86,18 +88,14 @@ export default function LoginPage() {
       <div className="relative flex w-full flex-1 overflow-hidden">
         {/* LEFT SIDE: Pink Geometric Backdrop + MGM Logo + Illustration */}
         <section className="relative hidden w-[46%] flex-col justify-between overflow-hidden bg-white p-10 lg:flex xl:p-14">
-          {/* Geometric Pink Background Shapes */}
           <svg
             className="pointer-events-none absolute inset-0 h-full w-full"
             viewBox="0 0 600 800"
             preserveAspectRatio="none"
             aria-hidden="true"
           >
-            {/* Soft blush main polygon */}
             <polygon points="0,0 380,0 560,800 0,800" fill="#FDF2F8" />
-            {/* Upper accent pink triangle */}
             <polygon points="330,0 560,0 415,290" fill="#FBCFE8" />
-            {/* Bottom-left soft pink corner accent */}
             <polygon points="0,580 210,800 0,800" fill="#FCE7F3" />
           </svg>
 
@@ -119,11 +117,9 @@ export default function LoginPage() {
               xmlns="http://www.w3.org/2000/svg"
               aria-hidden="true"
             >
-              {/* Ground Shadow */}
               <ellipse cx="115" cy="346" rx="68" ry="8" fill="#F3E8FF" />
               <ellipse cx="320" cy="346" rx="145" ry="9" fill="#E2E8F0" />
 
-              {/* Laptop Screen Outer Frame */}
               <rect
                 x="170"
                 y="138"
@@ -132,7 +128,6 @@ export default function LoginPage() {
                 rx="14"
                 fill="#1E293B"
               />
-              {/* Laptop Inner Screen */}
               <rect
                 x="182"
                 y="150"
@@ -141,10 +136,8 @@ export default function LoginPage() {
                 rx="8"
                 fill="#FFFFFF"
               />
-              {/* Webcam dot */}
               <circle cx="300" cy="144" r="2.5" fill="#94A3B8" />
 
-              {/* Mock Login Card Inside Laptop */}
               <rect
                 x="208"
                 y="182"
@@ -173,14 +166,11 @@ export default function LoginPage() {
                 fill="#FBCFE8"
               />
 
-              {/* Laptop Base */}
               <path
                 d="M148 306H452L468 338C470 342 467 346 462 346H138C133 346 130 342 132 338L148 306Z"
                 fill="#334155"
               />
-              {/* Laptop Keyboard Area */}
               <path d="M168 312H432L440 326H160L168 312Z" fill="#475569" />
-              {/* Trackpad */}
               <rect
                 x="274"
                 y="330"
@@ -190,7 +180,6 @@ export default function LoginPage() {
                 fill="#1E293B"
               />
 
-              {/* Floating Pink Lock Badge */}
               <circle cx="424" cy="148" r="38" fill="#EC4899" />
               <circle
                 cx="424"
@@ -217,25 +206,19 @@ export default function LoginPage() {
               />
               <circle cx="424" cy="156" r="2.5" fill="#FFFFFF" />
 
-              {/* Character Standing Left of Laptop */}
-              {/* Hair */}
               <path
                 d="M96 136C96 122 108 114 122 116C134 118 142 128 140 144C139 152 135 162 130 165H100C96 158 96 146 96 136Z"
                 fill="#1E293B"
               />
-              {/* Face */}
               <circle cx="118" cy="140" r="13" fill="#FDE2D5" />
-              {/* Hair bangs */}
               <path
                 d="M104 137C108 128 124 126 132 135C128 124 112 122 104 137Z"
                 fill="#1E293B"
               />
-              {/* Pink Top / Shirt */}
               <path
                 d="M98 164C102 158 132 158 136 164L144 218C144 226 136 232 126 232H106C98 232 94 224 95 216L98 164Z"
                 fill="#EC4899"
               />
-              {/* Left Arm on Hip */}
               <path
                 d="M100 170L78 194L98 210"
                 stroke="#FDE2D5"
@@ -243,7 +226,6 @@ export default function LoginPage() {
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
-              {/* Right Arm Resting on Laptop */}
               <path
                 d="M134 174L154 202L176 196"
                 stroke="#FDE2D5"
@@ -251,9 +233,7 @@ export default function LoginPage() {
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
-              {/* Pants / Standing Leg */}
               <path d="M102 228H136L120 338H106L102 228Z" fill="#1E293B" />
-              {/* Bent Leg */}
               <path
                 d="M126 230L162 274L126 294"
                 stroke="#1E293B"
@@ -261,7 +241,6 @@ export default function LoginPage() {
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
-              {/* Shoe */}
               <path d="M106 336H122L126 344H104L106 336Z" fill="#0F172A" />
             </svg>
           </div>
@@ -269,7 +248,6 @@ export default function LoginPage() {
 
         {/* RIGHT SIDE: Pure White Login Form */}
         <section className="relative flex flex-1 flex-col justify-between bg-white px-6 py-8 sm:px-12 lg:px-16">
-          {/* Top Bar: Mobile Logo + Top-Right Version Pill */}
           <div className="flex items-center justify-between">
             <div className="lg:hidden">
               <img
@@ -286,26 +264,24 @@ export default function LoginPage() {
             </div>
           </div>
 
-          {/* Centered Account Login Form */}
           <div className="mx-auto my-auto w-full max-w-[420px] py-6">
             <div className="border-b border-slate-100 pb-5">
               <h1 className="text-3xl font-bold tracking-tight text-slate-900">
                 Account Login
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-slate-500">
-                If you are already a member you can login with your email
-                address and password.
+                Sign in with your assigned email address and password to access
+                your Admin, Faculty, or Student portal.
               </p>
             </div>
 
             <form onSubmit={handleLogin} className="mt-6 space-y-5">
-              {/* Email / Username */}
               <div>
                 <label
                   htmlFor="username"
                   className="mb-1.5 block text-xs font-semibold text-slate-600"
                 >
-                  Email address
+                  Email address or Username
                 </label>
                 <input
                   id="username"
@@ -320,7 +296,6 @@ export default function LoginPage() {
                 />
               </div>
 
-              {/* Password */}
               <div>
                 <label
                   htmlFor="password"
@@ -380,7 +355,6 @@ export default function LoginPage() {
                 </div>
               </div>
 
-              {/* Remember Me Row */}
               <div className="flex items-center justify-between text-xs">
                 <label
                   htmlFor="remember-me"
@@ -408,7 +382,6 @@ export default function LoginPage() {
                 </p>
               )}
 
-              {/* Primary Pink Login Button */}
               <button
                 type="submit"
                 disabled={loading}
@@ -445,12 +418,11 @@ export default function LoginPage() {
             </form>
           </div>
 
-          {/* Bottom Spacer for vertical balance */}
           <div className="h-4" />
         </section>
       </div>
 
-      {/* Consistent Branded Footer */}
+      {/* Footer */}
       <footer className="flex h-12 w-full shrink-0 items-center justify-center gap-2.5 border-t border-slate-100 bg-white px-6 text-xs font-medium text-slate-600">
         <span>Designed and developed by</span>
         <a

@@ -20,14 +20,16 @@ async function AdminContent() {
     .single();
 
   if (profile?.role !== "admin") {
-    redirect("/student");
+    redirect(profile?.role === "teacher" ? "/teacher" : "/student");
   }
 
   const [
     { data: courses },
     { data: lessons },
     { data: students },
+    { data: teachers },
     { data: corrections },
+    { data: admissionRequests },
   ] = await Promise.all([
     supabase
       .from("courses")
@@ -43,7 +45,15 @@ async function AdminContent() {
       .select("*")
       .order("created_at", { ascending: false }),
     supabase
+      .from("teachers")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    supabase
       .from("correction_requests")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("student_admission_requests")
       .select("*")
       .order("created_at", { ascending: false }),
   ]);
@@ -54,7 +64,9 @@ async function AdminContent() {
       initialCourses={courses ?? []}
       initialLessons={lessons ?? []}
       initialStudents={students ?? []}
+      initialTeachers={teachers ?? []}
       initialCorrections={corrections ?? []}
+      initialAdmissionRequests={admissionRequests ?? []}
     />
   );
 }

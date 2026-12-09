@@ -11,3 +11,24 @@ body {
   background-color: #ffffff;
   color: #0f172a;
 }
+
+@keyframes ecgDraw {
+  0% {
+    stroke-dashoffset: 420;
+    opacity: 0.3;
+  }
+  50% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -420;
+    opacity: 0.3;
+  }
+}
+
+.animate-ecg {
+  stroke-dasharray: 420;
+  stroke-dashoffset: 420;
+  animation: ecgDraw 1.6s ease-in-out infinite;
+}
