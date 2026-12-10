@@ -2,11 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import NursingLoader from "@/components/NursingLoader";
+import AppSidebar, { type SidebarNavItem } from "@/components/AppSidebar";
+import TimetableModule from "@/components/TimetableModule";
+import StudentProfileModal from "@/components/StudentProfileModal";
+import { getLeagueProgress } from "@/lib/gamification";
+import type { TimetableEntry } from "@/app/actions/timetable";
 
-const MGM_LOGO_URL = "https://mgmccsitcoc.org/images/logo.png";
 const COMPANY_LOGO_URL =
   "https://teju0051.github.io/Assets/zentehc-remove-bg.png";
 const COMPANY_SITE_URL = "https://zen-tech.vercel.app/";
@@ -41,8 +44,9 @@ type StudentRecord = {
   assigned_email: string;
   academic_year: string;
   course_program: string;
-  batch: string;
-  academic_status: "active" | "passed" | "repeated";
+  batch?: string;
+  academic_status?: "active" | "passed" | "repeated";
+  total_xp?: number;
 };
 
 type AdmissionRequest = {
@@ -60,10 +64,11 @@ type AdmissionRequest = {
 
 type TeacherSection =
   | "dashboard"
+  | "timetable"
   | "all_students"
-  | "request_student"
   | "subjects"
-  | "materials";
+  | "materials"
+  | "request_student";
 
 const NURSING_PROGRAMS = [
   "B.Sc. Nursing",
@@ -96,7 +101,6 @@ const BATCH_PRESETS = [
   "2027-2031",
   "2025-2028",
   "2026-2029",
-  "2027-2030",
 ];
 
 const MATERIAL_TYPES: {
@@ -145,6 +149,23 @@ function TeacherNavIcon({ id }: { id: TeacherSection }) {
           <rect x="3" y="14" width="7" height="7" rx="1.5" />
         </svg>
       );
+    case "timetable":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="3" y="4" width="18" height="18" rx="2" />
+          <line x1="16" y1="2" x2="16" y2="6" />
+          <line x1="8" y1="2" x2="8" y2="6" />
+          <line x1="3" y1="10" x2="21" y2="10" />
+        </svg>
+      );
     case "all_students":
       return (
         <svg
@@ -160,23 +181,6 @@ function TeacherNavIcon({ id }: { id: TeacherSection }) {
           <circle cx="9" cy="7" r="4" />
           <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
           <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-        </svg>
-      );
-    case "request_student":
-      return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-          <circle cx="8.5" cy="7" r="4" />
-          <line x1="20" y1="8" x2="20" y2="14" />
-          <line x1="23" y1="11" x2="17" y2="11" />
         </svg>
       );
     case "subjects":
@@ -210,6 +214,23 @@ function TeacherNavIcon({ id }: { id: TeacherSection }) {
           <line x1="9" y1="15" x2="15" y2="15" />
         </svg>
       );
+    case "request_student":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+          <circle cx="8.5" cy="7" r="4" />
+          <line x1="20" y1="8" x2="20" y2="14" />
+          <line x1="23" y1="11" x2="17" y2="11" />
+        </svg>
+      );
   }
 }
 
@@ -223,6 +244,7 @@ export default function TeacherDashboardClient({
   initialLessons,
   initialStudents = [],
   initialRequests = [],
+  initialTimetable = [],
 }: {
   isAdminPreview: boolean;
   authUserId: string;
@@ -233,12 +255,15 @@ export default function TeacherDashboardClient({
   initialLessons: Lesson[];
   initialStudents?: StudentRecord[];
   initialRequests?: AdmissionRequest[];
+  initialTimetable?: TimetableEntry[];
 }) {
   const router = useRouter();
   const supabase = createClient();
 
   const [section, setSection] = useState<TeacherSection>("dashboard");
   const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [profileStudentId, setProfileStudentId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
 
   const [courses, setCourses] = useState<Course[]>(initialCourses);
@@ -249,13 +274,13 @@ export default function TeacherDashboardClient({
     initialCourses[0]?.id ?? "",
   );
 
-  // All Students Filters
+  // Student Filters
   const [filterClass, setFilterClass] = useState("All");
   const [filterYear, setFilterYear] = useState("All");
   const [filterBatch, setFilterBatch] = useState("All");
   const [studentQuery, setStudentQuery] = useState("");
 
-  // Request New Student Form
+  // Request New Student
   const [reqName, setReqName] = useState("");
   const [reqPhone, setReqPhone] = useState("");
   const [reqEmail, setReqEmail] = useState("");
@@ -328,10 +353,7 @@ export default function TeacherDashboardClient({
     setReqPhone("");
     setReqEmail("");
     setReqNotes("");
-    notify(
-      "success",
-      "Request sent to Admin! Once verified, the student's ID will be created.",
-    );
+    notify("success", "Request sent to Admin for verification!");
   }
 
   async function handleCreateSubject(e: React.FormEvent) {
@@ -433,103 +455,52 @@ export default function TeacherDashboardClient({
   );
   const selectedTypeConfig =
     MATERIAL_TYPES.find((m) => m.value === materialType) || MATERIAL_TYPES[0];
-
-  const liveCoursesCount = courses.filter((c) => c.is_published).length;
-  const videoCount = lessons.filter((l) => l.content_type === "video").length;
   const initials = (teacherName || "FM").slice(0, 2).toUpperCase();
 
-  const navItems: {
-    id: TeacherSection;
-    label: string;
-    count: number | null;
-  }[] = [
-    { id: "dashboard", label: "Dashboard", count: null },
-    { id: "all_students", label: "All Students", count: students.length },
-    { id: "request_student", label: "Add New Student", count: null },
-    { id: "subjects", label: "Subjects", count: courses.length },
-    { id: "materials", label: "Study Material", count: lessons.length },
+  const sidebarItems: SidebarNavItem[] = [
+    {
+      id: "dashboard",
+      label: "Dashboard",
+      icon: <TeacherNavIcon id="dashboard" />,
+    },
+    {
+      id: "timetable",
+      label: "Timetable",
+      icon: <TeacherNavIcon id="timetable" />,
+      count: initialTimetable.length,
+    },
+    {
+      id: "all_students",
+      label: "All Students",
+      icon: <TeacherNavIcon id="all_students" />,
+      count: students.length,
+    },
+    {
+      id: "subjects",
+      label: "Subjects",
+      icon: <TeacherNavIcon id="subjects" />,
+      count: courses.length,
+    },
+    {
+      id: "materials",
+      label: "Study Material",
+      icon: <TeacherNavIcon id="materials" />,
+      count: lessons.length,
+    },
+    {
+      id: "request_student",
+      label: "Add New Student",
+      icon: <TeacherNavIcon id="request_student" />,
+    },
   ];
 
-  return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#F8FAFC] text-slate-900">
-      <NursingLoader portalLabel="MGM Nursing Faculty Portal" />
-
-      {/* LEFT SIDEBAR: Crisp SVG Icons when Collapsed */}
-      <aside
-        className={`flex h-full shrink-0 flex-col justify-between overflow-hidden border-r border-slate-200 bg-white transition-all duration-200 ${
-          leftCollapsed ? "w-[74px]" : "w-64"
-        }`}
-      >
-        <div>
-          <div className="flex h-16 items-center justify-between border-b border-slate-100 px-3.5">
-            {!leftCollapsed && (
-              <img
-                src={MGM_LOGO_URL}
-                alt="MGM Logo"
-                className="h-10 w-auto max-w-[165px] object-contain"
-              />
-            )}
-            <button
-              type="button"
-              onClick={() => setLeftCollapsed((prev) => !prev)}
-              title={leftCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 ${
-                leftCollapsed ? "mx-auto" : ""
-              }`}
-            >
-              {leftCollapsed ? "»" : "«"}
-            </button>
-          </div>
-
-          <nav className="mt-4 space-y-1.5 px-2.5">
-            {navItems.map((item) => {
-              const isActive = section === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setSection(item.id)}
-                  title={item.label}
-                  className={`flex w-full cursor-pointer items-center rounded-xl py-3 text-sm font-semibold transition ${
-                    leftCollapsed
-                      ? "justify-center px-0"
-                      : "justify-between px-3.5"
-                  } ${
-                    isActive
-                      ? "bg-[#F4F0FF] text-[#6D28D9]"
-                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <TeacherNavIcon id={item.id} />
-                    {!leftCollapsed && (
-                      <span className="whitespace-nowrap">{item.label}</span>
-                    )}
-                  </div>
-                  {!leftCollapsed && item.count !== null && (
-                    <span
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
-                        isActive
-                          ? "bg-[#7C3AED] text-white"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {item.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="space-y-2 border-t border-slate-100 p-3">
-          {isAdminPreview && (
-            <Link
-              href="/admin"
-              title="Back to Admin Console"
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold whitespace-nowrap text-slate-800 hover:bg-slate-50"
-            >
+  const footerLinks = [
+    ...(isAdminPreview
+      ? [
+          {
+            href: "/admin",
+            label: "Admin Console",
+            icon: (
               <svg
                 className="h-4 w-4 shrink-0"
                 viewBox="0 0 24 24"
@@ -542,95 +513,104 @@ export default function TeacherDashboardClient({
                 <line x1="19" y1="12" x2="5" y2="12" />
                 <polyline points="12 19 5 12 12 5" />
               </svg>
-              {!leftCollapsed && <span>Admin Console</span>}
-            </Link>
-          )}
-          <Link
-            href="/student"
-            target="_blank"
-            title="Student View"
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold whitespace-nowrap text-slate-800 hover:bg-slate-50"
-          >
-            <svg
-              className="h-4 w-4 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-              <polyline points="15 3 21 3 21 9" />
-              <line x1="10" y1="14" x2="21" y2="3" />
-            </svg>
-            {!leftCollapsed && <span>Student View</span>}
-          </Link>
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Logout"
-            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-3 py-2 text-xs font-semibold whitespace-nowrap text-white hover:bg-slate-800"
-          >
-            <svg
-              className="h-4 w-4 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-              <polyline points="16 17 21 12 16 7" />
-              <line x1="21" y1="12" x2="9" y2="12" />
-            </svg>
-            {!leftCollapsed && <span>Logout</span>}
-          </button>
-        </div>
-      </aside>
+            ),
+          },
+        ]
+      : []),
+    {
+      href: "/student",
+      label: "Student View",
+      newTab: true,
+      icon: (
+        <svg
+          className="h-4 w-4 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+          <polyline points="15 3 21 3 21 9" />
+          <line x1="10" y1="14" x2="21" y2="3" />
+        </svg>
+      ),
+    },
+  ];
 
-      {/* MAIN WORKSPACE */}
+  return (
+    <div className="flex h-screen w-full overflow-hidden bg-[#F8FAFC] text-slate-900">
+      <NursingLoader portalLabel="MGM Nursing Faculty Portal" />
+
+      <AppSidebar
+        items={sidebarItems}
+        activeId={section}
+        onSelect={(id) => setSection(id as TeacherSection)}
+        collapsed={leftCollapsed}
+        onToggleCollapse={() => setLeftCollapsed((p) => !p)}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        footerLinks={footerLinks}
+        onLogout={handleLogout}
+      />
+
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Unified Top Header Bar */}
-        <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-6">
-          <div className="relative max-w-md flex-1">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-lg text-slate-700 md:hidden"
+            >
+              ☰
+            </button>
             <input
               type="search"
-              placeholder="Search students, subjects, or materials..."
+              placeholder="Search students or subjects..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
+              className="w-full max-w-md rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm outline-none focus:border-[#7C3AED]"
             />
           </div>
 
           <div className="flex shrink-0 items-center gap-3">
             <button
               type="button"
-              onClick={() => setSection("request_student")}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-bold whitespace-nowrap text-white hover:bg-[#6D28D9]"
+              onClick={() => setSection("timetable")}
+              className="hidden cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 md:inline-flex"
             >
-              + Request New Student
+              My Lectures
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection("request_student")}
+              className="min-h-[38px] cursor-pointer rounded-xl bg-[#7C3AED] px-3 py-2 text-xs font-bold whitespace-nowrap text-white hover:bg-[#6D28D9] sm:px-4"
+            >
+              + Request Student
             </button>
 
-            <div className="flex items-center gap-2.5 border-l border-slate-200 pl-3">
+            <div className="hidden items-center gap-2.5 border-l border-slate-200 pl-3 sm:flex">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0F172A] text-xs font-bold text-white">
                 {initials}
               </div>
-              <div className="hidden text-left sm:block">
+              <div className="text-left">
                 <p className="text-xs font-bold text-slate-900">
                   {teacherName}
                 </p>
-                <p className="text-[11px] text-slate-500">{teacherMeta}</p>
+                <p className="max-w-[140px] truncate text-[11px] text-slate-500">
+                  {teacherMeta}
+                </p>
               </div>
             </div>
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6">
           {banner && (
             <div
-              className={`mb-5 flex items-center justify-between rounded-2xl px-5 py-3.5 text-sm font-semibold text-white ${
+              className={`mb-5 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs font-semibold text-white sm:px-5 sm:text-sm ${
                 banner.type === "success" ? "bg-emerald-600" : "bg-red-600"
               }`}
             >
@@ -638,102 +618,86 @@ export default function TeacherDashboardClient({
               <button
                 type="button"
                 onClick={() => setBanner(null)}
-                className="ml-4 cursor-pointer text-xs underline"
+                className="shrink-0 cursor-pointer text-xs underline"
               >
                 Close
               </button>
             </div>
           )}
 
-          {/* TAB 1: FACULTY DASHBOARD (MATCHING ADMIN & STUDENT STYLE) */}
+          {/* TAB 1: DASHBOARD */}
           {section === "dashboard" && (
             <div className="space-y-6">
               <div>
-                <h1 className="text-2xl font-bold text-slate-900">
+                <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
                   Welcome Back, {teacherName}
                 </h1>
-                <p className="mt-0.5 text-sm text-slate-500">
-                  MGM Nursing Faculty Portal — manage subjects, upload study
-                  materials, and view batch rosters.
+                <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+                  MGM Nursing Faculty Portal — confirm lectures, track students,
+                  and share study materials.
                 </p>
               </div>
 
               <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div
-                  onClick={() => setSection("all_students")}
-                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#111827] p-5 text-white transition hover:scale-[1.01]"
+                  onClick={() => setSection("timetable")}
+                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#111827] p-5 text-white"
                 >
                   <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#2563EB]" />
                   <p className="relative text-xs text-slate-300">
+                    Assigned Lectures
+                  </p>
+                  <p className="relative mt-2 text-3xl font-bold">
+                    {initialTimetable.length}
+                  </p>
+                  <p className="relative mt-1 text-[11px] text-slate-400">
+                    Confirm or decline schedule
+                  </p>
+                </div>
+                <div
+                  onClick={() => setSection("all_students")}
+                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#7C3AED] p-5 text-white"
+                >
+                  <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#EC4899]/70" />
+                  <p className="relative text-xs text-purple-100">
                     All Students
                   </p>
                   <p className="relative mt-2 text-3xl font-bold">
                     {students.length}
                   </p>
-                  <p className="relative mt-1 text-[11px] text-slate-400">
-                    Filter by class, year &amp; batch
+                  <p className="relative mt-1 text-[11px] text-purple-200">
+                    Click profiles for XP &amp; exams
                   </p>
                 </div>
-
                 <div
                   onClick={() => setSection("subjects")}
-                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#7C3AED] p-5 text-white transition hover:scale-[1.01]"
+                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#2563EB] p-5 text-white"
                 >
-                  <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#EC4899]/70" />
-                  <p className="relative text-xs text-purple-100">Subjects</p>
+                  <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#14B8A6]" />
+                  <p className="relative text-xs text-blue-100">Subjects</p>
                   <p className="relative mt-2 text-3xl font-bold">
                     {courses.length}
                   </p>
-                  <p className="relative mt-1 text-[11px] text-purple-200">
-                    {liveCoursesCount} published live
-                  </p>
                 </div>
-
                 <div
                   onClick={() => setSection("materials")}
-                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#2563EB] p-5 text-white transition hover:scale-[1.01]"
+                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#0EA5E9] p-5 text-white"
                 >
-                  <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#14B8A6]" />
-                  <p className="relative text-xs text-blue-100">
+                  <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#FACC15]" />
+                  <p className="relative text-xs text-sky-100">
                     Study Materials
                   </p>
                   <p className="relative mt-2 text-3xl font-bold">
                     {lessons.length}
                   </p>
-                  <p className="relative mt-1 text-[11px] text-blue-200">
-                    {videoCount} Video Lectures
-                  </p>
-                </div>
-
-                <div
-                  onClick={() => setSection("request_student")}
-                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#0EA5E9] p-5 text-white transition hover:scale-[1.01]"
-                >
-                  <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#FACC15]" />
-                  <p className="relative text-xs text-sky-100">
-                    Student Requests
-                  </p>
-                  <p className="relative mt-2 text-3xl font-bold">
-                    {requests.length}
-                  </p>
-                  <p className="relative mt-1 text-[11px] text-sky-100">
-                    {requests.filter((r) => r.status === "pending").length}{" "}
-                    pending approval
-                  </p>
                 </div>
               </section>
 
-              <section className="rounded-2xl border border-slate-200 bg-white p-6">
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
                 <div className="mb-4 flex items-center justify-between">
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900">
-                      Quick Subject Access
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Click any subject to upload videos, PDFs, or clinical
-                      cases
-                    </p>
-                  </div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Quick Subject Access
+                  </h2>
                   <button
                     type="button"
                     onClick={() => setSection("subjects")}
@@ -742,55 +706,49 @@ export default function TeacherDashboardClient({
                     Manage Subjects →
                   </button>
                 </div>
-
-                {courses.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
-                    No subjects created yet.
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                    {courses.slice(0, 6).map((course) => {
-                      const count = lessons.filter(
-                        (l) => l.course_id === course.id,
-                      ).length;
-                      return (
-                        <div
-                          key={course.id}
-                          onClick={() => {
-                            setSelectedCourseId(course.id);
-                            setSection("materials");
-                          }}
-                          className="cursor-pointer rounded-xl border border-slate-200 p-4 transition hover:border-[#7C3AED] hover:bg-[#F4F0FF]/30"
-                        >
-                          <p className="font-bold text-slate-900">
-                            {course.title}
-                          </p>
-                          <p className="mt-1 text-xs text-slate-500">
-                            {course.category} • {course.academic_year} • {count}{" "}
-                            items
-                          </p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {courses.slice(0, 6).map((course) => (
+                    <div
+                      key={course.id}
+                      onClick={() => {
+                        setSelectedCourseId(course.id);
+                        setSection("materials");
+                      }}
+                      className="cursor-pointer rounded-xl border border-slate-200 p-4 hover:border-[#7C3AED]"
+                    >
+                      <p className="font-bold text-slate-900">{course.title}</p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {course.category} • {course.academic_year}
+                      </p>
+                    </div>
+                  ))}
+                </div>
               </section>
             </div>
           )}
 
-          {/* TAB 2: ALL STUDENTS */}
+          {/* TAB 2: INTERACTIVE TIMETABLE (TEACHER CONFIRM / DECLINE ONLY) */}
+          {section === "timetable" && (
+            <TimetableModule
+              role="teacher"
+              initialEntries={initialTimetable}
+              onNotify={notify}
+            />
+          )}
+
+          {/* TAB 3: ALL STUDENTS (CLICKABLE PROFILES) */}
           {section === "all_students" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <div className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 pb-4">
                 <div>
                   <h1 className="text-lg font-bold text-slate-900">
                     All Students ({filteredStudents.length})
                   </h1>
                   <p className="text-xs text-slate-500">
-                    Select Class, Year, and Batch to view matching students.
+                    Click any student to open their detailed academic profile,
+                    XP league, and record exam marks.
                   </p>
                 </div>
-
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={filterClass}
@@ -803,7 +761,6 @@ export default function TeacherDashboardClient({
                       </option>
                     ))}
                   </select>
-
                   <select
                     value={filterYear}
                     onChange={(e) => setFilterYear(e.target.value)}
@@ -816,7 +773,6 @@ export default function TeacherDashboardClient({
                       </option>
                     ))}
                   </select>
-
                   <select
                     value={filterBatch}
                     onChange={(e) => setFilterBatch(e.target.value)}
@@ -828,7 +784,6 @@ export default function TeacherDashboardClient({
                       </option>
                     ))}
                   </select>
-
                   <input
                     type="search"
                     placeholder="Search name/phone..."
@@ -840,237 +795,182 @@ export default function TeacherDashboardClient({
               </div>
 
               <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
+                <table className="w-full min-w-[680px] text-left text-sm">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-500 uppercase">
                     <tr>
                       <th className="px-4 py-3">Student Name</th>
                       <th className="px-4 py-3">Assigned Email</th>
-                      <th className="px-4 py-3">Phone</th>
                       <th className="px-4 py-3">Course &amp; Year</th>
-                      <th className="px-4 py-3">Batch</th>
-                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">XP / League</th>
+                      <th className="px-4 py-3 text-right">Profile</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
-                    {filteredStudents.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={6}
-                          className="px-4 py-8 text-center text-xs text-slate-500"
-                        >
-                          No students match the selected Class, Year, and Batch.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredStudents.map((st) => (
-                        <tr key={st.id}>
-                          <td className="px-4 py-3 font-bold text-slate-900">
-                            {st.display_name || st.full_name}
+                    {filteredStudents.map((st) => {
+                      const { current } = getLeagueProgress(st.total_xp ?? 0);
+                      return (
+                        <tr key={st.id} className="hover:bg-slate-50/60">
+                          <td className="px-4 py-3">
+                            <button
+                              type="button"
+                              onClick={() => setProfileStudentId(st.id)}
+                              className="cursor-pointer text-left font-bold text-slate-900 hover:text-[#6D28D9] hover:underline"
+                            >
+                              {st.display_name || st.full_name}
+                            </button>
                           </td>
                           <td className="px-4 py-3 font-mono text-xs text-[#6D28D9]">
                             {st.assigned_email}
                           </td>
-                          <td className="px-4 py-3 text-xs text-slate-700">
-                            {st.phone}
-                          </td>
                           <td className="px-4 py-3 text-xs">
-                            {st.course_program} • {st.academic_year}
-                          </td>
-                          <td className="px-4 py-3 font-mono text-xs">
-                            {st.batch || "2026-2030"}
+                            {st.course_program} • {st.academic_year} (
+                            {st.batch || "2026-2030"})
                           </td>
                           <td className="px-4 py-3">
-                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold uppercase text-slate-700">
-                              {st.academic_status || "active"}
+                            <span
+                              className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${current.accentBg} ${current.accentText}`}
+                            >
+                              {st.total_xp ?? 0} XP • {current.name}
                             </span>
                           </td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setProfileStudentId(st.id)}
+                              className="cursor-pointer rounded-lg bg-[#F4F0FF] px-3 py-1.5 text-xs font-bold text-[#6D28D9]"
+                            >
+                              View Profile
+                            </button>
+                          </td>
                         </tr>
-                      ))
-                    )}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             </div>
           )}
 
-          {/* TAB 3: REQUEST NEW STUDENT */}
+          {/* TAB 4: REQUEST NEW STUDENT */}
           {section === "request_student" && (
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-7">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-7">
                 <h1 className="text-lg font-bold text-slate-900">
                   Request Admin to Add New Student
                 </h1>
-                <p className="mb-5 text-xs text-slate-500">
-                  Submit the student&apos;s details below. Admin will verify and
-                  generate their official login ID.
-                </p>
-
                 <form
                   onSubmit={handleSubmitStudentRequest}
-                  className="space-y-4"
+                  className="mt-4 space-y-4"
                 >
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
-                        Student Full Name *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={reqName}
-                        onChange={(e) => setReqName(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
-                        Phone Number *
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        value={reqPhone}
-                        onChange={(e) => setReqPhone(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      Personal Email *
-                    </label>
                     <input
-                      type="email"
+                      type="text"
                       required
-                      value={reqEmail}
-                      onChange={(e) => setReqEmail(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      placeholder="Student Full Name *"
+                      value={reqName}
+                      onChange={(e) => setReqName(e.target.value)}
+                      className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                    />
+                    <input
+                      type="tel"
+                      required
+                      placeholder="Phone Number *"
+                      value={reqPhone}
+                      onChange={(e) => setReqPhone(e.target.value)}
+                      className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                     />
                   </div>
-
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
-                        Nursing Course
-                      </label>
-                      <select
-                        value={reqClass}
-                        onChange={(e) => setReqClass(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold"
-                      >
-                        {NURSING_PROGRAMS.map((d) => (
-                          <option key={d} value={d}>
-                            {d}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
-                        Year of Study
-                      </label>
-                      <select
-                        value={reqYear}
-                        onChange={(e) => setReqYear(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold"
-                      >
-                        {ACADEMIC_YEARS.map((y) => (
-                          <option key={y} value={y}>
-                            {y}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
-                        Batch
-                      </label>
-                      <select
-                        value={reqBatch}
-                        onChange={(e) => setReqBatch(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold"
-                      >
-                        {BATCH_PRESETS.map((b) => (
-                          <option key={b} value={b}>
-                            {b}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                  <input
+                    type="email"
+                    required
+                    placeholder="Personal Email *"
+                    value={reqEmail}
+                    onChange={(e) => setReqEmail(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                  />
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <select
+                      value={reqClass}
+                      onChange={(e) => setReqClass(e.target.value)}
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold"
+                    >
+                      {NURSING_PROGRAMS.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={reqYear}
+                      onChange={(e) => setReqYear(e.target.value)}
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold"
+                    >
+                      {ACADEMIC_YEARS.map((y) => (
+                        <option key={y} value={y}>
+                          {y}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={reqBatch}
+                      onChange={(e) => setReqBatch(e.target.value)}
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold"
+                    >
+                      {BATCH_PRESETS.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      Notes for Admin (Optional)
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={reqNotes}
-                      onChange={(e) => setReqNotes(e.target.value)}
-                      placeholder="e.g., Late admission student, please create ID."
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-                    />
-                  </div>
-
+                  <textarea
+                    rows={2}
+                    value={reqNotes}
+                    onChange={(e) => setReqNotes(e.target.value)}
+                    placeholder="Notes for Admin (Optional)"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                  />
                   <button
                     type="submit"
                     disabled={submittingReq}
-                    className="cursor-pointer rounded-xl bg-[#7C3AED] px-6 py-3 text-sm font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                    className="min-h-[44px] cursor-pointer rounded-xl bg-[#7C3AED] px-6 py-3 text-sm font-bold text-white"
                   >
-                    {submittingReq
-                      ? "Sending Request..."
-                      : "Send Student Request to Admin"}
+                    {submittingReq ? "Sending..." : "Send Request to Admin"}
                   </button>
                 </form>
               </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-5">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-5">
                 <h2 className="mb-4 text-base font-bold text-slate-900">
                   My Submitted Requests ({requests.length})
                 </h2>
-                {requests.length === 0 ? (
-                  <p className="text-xs text-slate-500">
-                    No student requests submitted yet.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    {requests.map((r) => (
-                      <div
-                        key={r.id}
-                        className="rounded-xl border border-slate-200 p-3.5"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-slate-900">
-                            {r.full_name}
-                          </span>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                              r.status === "approved"
-                                ? "bg-emerald-100 text-emerald-700"
-                                : r.status === "rejected"
-                                  ? "bg-red-100 text-red-700"
-                                  : "bg-amber-100 text-amber-800"
-                            }`}
-                          >
-                            {r.status}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-[11px] text-slate-500">
-                          {r.course_program} • {r.academic_year} • Batch{" "}
-                          {r.batch}
-                        </p>
+                <div className="space-y-3">
+                  {requests.map((r) => (
+                    <div
+                      key={r.id}
+                      className="rounded-xl border border-slate-200 p-3.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-900">
+                          {r.full_name}
+                        </span>
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800">
+                          {r.status}
+                        </span>
                       </div>
-                    ))}
-                  </div>
-                )}
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        {r.course_program} • {r.academic_year} • Batch {r.batch}
+                      </p>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           )}
 
-          {/* TAB 4: SUBJECTS */}
+          {/* TAB 5: SUBJECTS */}
           {section === "subjects" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <h2 className="mb-4 text-base font-bold text-slate-900">
                 Subjects ({courses.length})
               </h2>
@@ -1116,7 +1016,6 @@ export default function TeacherDashboardClient({
                   {savingSubject ? "Saving..." : "+ Add Subject"}
                 </button>
               </form>
-
               <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                 {courses.map((c) => (
                   <div
@@ -1137,10 +1036,10 @@ export default function TeacherDashboardClient({
             </div>
           )}
 
-          {/* TAB 5: STUDY MATERIALS */}
+          {/* TAB 6: STUDY MATERIALS */}
           {section === "materials" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6">
-              <div className="mb-4 flex items-center justify-between">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-bold text-slate-900">
                   Upload Study Materials
                 </h2>
@@ -1156,7 +1055,6 @@ export default function TeacherDashboardClient({
                   ))}
                 </select>
               </div>
-
               <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {MATERIAL_TYPES.map((m) => (
                   <button
@@ -1166,14 +1064,13 @@ export default function TeacherDashboardClient({
                     className={`cursor-pointer rounded-xl border py-2.5 text-xs font-bold ${
                       materialType === m.value
                         ? "border-[#7C3AED] bg-[#F4F0FF] text-[#5B21B6]"
-                        : "border-slate-200 bg-white text-slate-700"
+                        : "border-slate-200 text-slate-700"
                     }`}
                   >
                     {m.label}
                   </button>
                 ))}
               </div>
-
               <form onSubmit={handleAddMaterial} className="space-y-3">
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   <input
@@ -1205,14 +1102,13 @@ export default function TeacherDashboardClient({
                 <button
                   type="submit"
                   disabled={savingMaterial || !selectedCourseId}
-                  className="cursor-pointer rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-bold text-white"
+                  className="min-h-[44px] cursor-pointer rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-bold text-white"
                 >
                   {savingMaterial
                     ? "Saving..."
                     : `+ Add to ${activeSubject?.title || "Subject"}`}
                 </button>
               </form>
-
               {activeSubject && (
                 <div className="mt-5 space-y-2 border-t border-slate-100 pt-4">
                   {activeMaterials.map((item, idx) => (
@@ -1229,7 +1125,7 @@ export default function TeacherDashboardClient({
           )}
         </main>
 
-        <footer className="flex h-12 shrink-0 items-center justify-center gap-2.5 border-t border-slate-200 bg-white px-6 text-xs font-medium text-slate-600">
+        <footer className="flex h-12 shrink-0 items-center justify-center gap-2.5 border-t border-slate-200 bg-white px-4 text-xs font-medium text-slate-600">
           <span>Designed and developed by</span>
           <a
             href={COMPANY_SITE_URL}
@@ -1245,6 +1141,14 @@ export default function TeacherDashboardClient({
           </a>
         </footer>
       </div>
+
+      {/* INTERACTIVE STUDENT PROFILE & EXAM RECORDING MODAL */}
+      <StudentProfileModal
+        studentId={profileStudentId}
+        viewerRole="teacher"
+        onClose={() => setProfileStudentId(null)}
+        onXpUpdated={() => router.refresh()}
+      />
     </div>
   );
 }

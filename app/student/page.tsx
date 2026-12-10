@@ -17,12 +17,14 @@ async function StudentContent() {
     { data: profile },
     { data: studentRecord },
     { data: courses },
-    { data: myCorrections },
+    { data: lessons },
+    { data: corrections },
+    { data: timetable },
   ] = await Promise.all([
-    supabase.from("profiles").select("role").eq("id", user.id).single(),
+    supabase.from("profiles").select("role, email").eq("id", user.id).single(),
     supabase
       .from("students")
-      .select("id, full_name, display_name, academic_year, course_program")
+      .select("*")
       .eq("auth_user_id", user.id)
       .maybeSingle(),
     supabase
@@ -31,41 +33,60 @@ async function StudentContent() {
       .eq("is_published", true)
       .order("created_at", { ascending: false }),
     supabase
+      .from("lessons")
+      .select("*")
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true }),
+    supabase
       .from("correction_requests")
       .select("*")
       .eq("auth_user_id", user.id)
       .order("created_at", { ascending: false }),
+    supabase
+      .from("timetable_entries")
+      .select("*")
+      .order("lecture_date", { ascending: true })
+      .order("start_time", { ascending: true }),
   ]);
 
-  const publishedIds = (courses ?? []).map((c) => c.id);
+  let completedLessonIds: string[] = [];
+  if (studentRecord?.id) {
+    const { data: prog } = await supabase
+      .from("student_lesson_progress")
+      .select("lesson_id")
+      .eq("student_id", studentRecord.id);
+    completedLessonIds = (prog ?? []).map((p) => p.lesson_id);
+  }
 
-  const { data: lessons } = publishedIds.length
-    ? await supabase
-        .from("lessons")
-        .select("*")
-        .in("course_id", publishedIds)
-        .order("sort_order", { ascending: true })
-        .order("created_at", { ascending: true })
-    : { data: [] };
-
-  const shownName =
+  const displayName =
     studentRecord?.display_name || studentRecord?.full_name || "MGM Student";
+  const meta = studentRecord
+    ? `${studentRecord.course_program} • ${studentRecord.academic_year}`
+    : "Nursing LMS";
 
   return (
     <StudentLmsClient
-      isAdminPreview={profile?.role === "admin"}
+      isAdminPreview={profile?.role === "admin" || profile?.role === "teacher"}
       authUserId={user.id}
       studentId={studentRecord?.id ?? null}
-      studentEmail={user.email || ""}
-      studentName={shownName}
-      studentMeta={
+      studentEmail={profile?.email || user.email || ""}
+      studentName={displayName}
+      studentMeta={meta}
+      studentClassInfo={
         studentRecord
-          ? `${studentRecord.academic_year} • ${studentRecord.course_program}`
-          : user.email || "Nursing LMS"
+          ? {
+              courseProgram: studentRecord.course_program,
+              academicYear: studentRecord.academic_year,
+              division: studentRecord.division || "A",
+            }
+          : undefined
       }
+      initialXp={studentRecord?.total_xp ?? 0}
+      initialCompletedLessonIds={completedLessonIds}
       courses={courses ?? []}
       lessons={lessons ?? []}
-      initialCorrections={myCorrections ?? []}
+      initialCorrections={corrections ?? []}
+      initialTimetable={timetable ?? []}
     />
   );
 }
@@ -75,7 +96,7 @@ export default function StudentPage() {
     <Suspense
       fallback={
         <div className="flex h-screen w-full items-center justify-center bg-white text-sm font-medium text-slate-600">
-          Loading Student LMS...
+          Loading MGM Nursing Student LMS...
         </div>
       }
     >

@@ -2,10 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import NursingLoader from "@/components/NursingLoader";
+import AppSidebar, { type SidebarNavItem } from "@/components/AppSidebar";
+import TimetableModule from "@/components/TimetableModule";
+import GamificationCard from "@/components/GamificationCard";
+import StudentProfileModal from "@/components/StudentProfileModal";
+import { completeLessonAndAwardXpAction } from "@/app/actions/gamification";
+import type { TimetableEntry } from "@/app/actions/timetable";
 
-const MGM_LOGO_URL = "https://mgmccsitcoc.org/images/logo.png";
 const COMPANY_LOGO_URL =
   "https://teju0051.github.io/Assets/zentehc-remove-bg.png";
 const COMPANY_SITE_URL = "https://zen-tech.vercel.app/";
@@ -40,6 +45,7 @@ type CorrectionRequest = {
 
 type StudentNav =
   | "dashboard"
+  | "timetable"
   | "modules"
   | "video"
   | "pdf"
@@ -100,6 +106,23 @@ function StudentNavIcon({ id }: { id: StudentNav }) {
           <rect x="14" y="3" width="7" height="7" rx="1.5" />
           <rect x="14" y="14" width="7" height="7" rx="1.5" />
           <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        </svg>
+      );
+    case "timetable":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="3" y="4" width="18" height="18" rx="2" />
+          <line x1="16" y1="2" x2="16" y2="6" />
+          <line x1="8" y1="2" x2="8" y2="6" />
+          <line x1="3" y1="10" x2="21" y2="10" />
         </svg>
       );
     case "modules":
@@ -199,9 +222,13 @@ export default function StudentLmsClient({
   studentEmail = "",
   studentName = "MGM Student",
   studentMeta = "Nursing LMS",
+  studentClassInfo,
+  initialXp = 0,
+  initialCompletedLessonIds = [],
   courses = [],
   lessons = [],
   initialCorrections = [],
+  initialTimetable = [],
 }: {
   isAdminPreview: boolean;
   authUserId?: string;
@@ -209,14 +236,24 @@ export default function StudentLmsClient({
   studentEmail?: string;
   studentName?: string;
   studentMeta?: string;
+  studentClassInfo?: {
+    courseProgram: string;
+    academicYear: string;
+    division: string;
+  };
+  initialXp?: number;
+  initialCompletedLessonIds?: string[];
   courses: Course[];
   lessons: Lesson[];
   initialCorrections?: CorrectionRequest[];
+  initialTimetable?: TimetableEntry[];
 }) {
   const router = useRouter();
   const supabase = createClient();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [profileOpenId, setProfileOpenId] = useState<string | null>(null);
   const [activeNav, setActiveNav] = useState<StudentNav>("dashboard");
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
@@ -226,7 +263,14 @@ export default function StudentLmsClient({
   const [activeLessonId, setActiveLessonId] = useState<string>(
     lessons.find((l) => l.course_id === courses[0]?.id)?.id ?? "",
   );
-  const [completedIds, setCompletedIds] = useState<string[]>([]);
+  const [completedIds, setCompletedIds] = useState<string[]>(
+    initialCompletedLessonIds,
+  );
+  const [currentXp, setCurrentXp] = useState<number>(initialXp);
+  const [xpBanner, setXpBanner] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   // Settings: Name Correction Ticket Form
   const [myCorrections, setMyCorrections] =
@@ -239,10 +283,18 @@ export default function StudentLmsClient({
     text: string;
   } | null>(null);
 
+  function notify(type: "success" | "error", text: string) {
+    setXpBanner({ type, text });
+    setTimeout(() => setXpBanner(null), 4000);
+  }
+
   useEffect(() => {
     try {
       const saved = localStorage.getItem(PROGRESS_KEY);
-      if (saved) setCompletedIds(JSON.parse(saved));
+      if (saved) {
+        const parsed: string[] = JSON.parse(saved);
+        setCompletedIds((prev) => Array.from(new Set([...prev, ...parsed])));
+      }
     } catch {
       // ignore storage errors
     }
@@ -304,14 +356,28 @@ export default function StudentLmsClient({
     setActiveNav("modules");
   }
 
-  function toggleCompleted(lessonId: string) {
+  async function toggleCompleted(lessonId: string) {
+    const alreadyDone = completedIds.includes(lessonId);
+
     setCompletedIds((prev) => {
-      const next = prev.includes(lessonId)
+      const next = alreadyDone
         ? prev.filter((id) => id !== lessonId)
         : [...prev, lessonId];
-      localStorage.setItem(PROGRESS_KEY, JSON.stringify(next));
+      try {
+        localStorage.setItem(PROGRESS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
       return next;
     });
+
+    if (!alreadyDone && studentId) {
+      const res = await completeLessonAndAwardXpAction(lessonId);
+      if (res.xpAwarded && res.xpAwarded > 0) {
+        setCurrentXp((prev) => prev + res.xpAwarded!);
+        notify("success", `Lesson completed! You earned +${res.xpAwarded} XP.`);
+      }
+    }
   }
 
   async function handleSubmitCorrection(e: React.FormEvent) {
@@ -397,218 +463,198 @@ export default function StudentLmsClient({
   const embed = activeLesson ? getEmbedUrl(activeLesson.resource_url) : null;
   const initials = (studentName || "MS").slice(0, 2).toUpperCase();
 
-  const navItems: { id: StudentNav; label: string; count: number | null }[] = [
-    { id: "dashboard", label: "Dashboard", count: null },
-    { id: "modules", label: "All Modules", count: courses.length },
-    { id: "video", label: "Video Lectures", count: videoCount },
-    { id: "pdf", label: "PDF & Slides", count: pdfCount },
-    { id: "case_study", label: "Clinical Cases", count: caseCount },
-    { id: "notes", label: "Study Notes", count: notesCount },
-    { id: "settings", label: "Settings", count: null },
+  // Desktop & Tablet: all shown in aside; Mobile drawer: top 4 + More
+  const sidebarItems: SidebarNavItem[] = [
+    {
+      id: "dashboard",
+      label: "Dashboard",
+      icon: <StudentNavIcon id="dashboard" />,
+    },
+    {
+      id: "timetable",
+      label: "Timetable",
+      icon: <StudentNavIcon id="timetable" />,
+      count: initialTimetable.length,
+    },
+    {
+      id: "modules",
+      label: "All Modules",
+      icon: <StudentNavIcon id="modules" />,
+      count: courses.length,
+    },
+    {
+      id: "video",
+      label: "Video Lectures",
+      icon: <StudentNavIcon id="video" />,
+      count: videoCount,
+    },
+    {
+      id: "pdf",
+      label: "PDF & Slides",
+      icon: <StudentNavIcon id="pdf" />,
+      count: pdfCount,
+    },
+    {
+      id: "case_study",
+      label: "Clinical Cases",
+      icon: <StudentNavIcon id="case_study" />,
+      count: caseCount,
+    },
+    {
+      id: "notes",
+      label: "Study Notes",
+      icon: <StudentNavIcon id="notes" />,
+      count: notesCount,
+    },
+    {
+      id: "settings",
+      label: "Settings",
+      icon: <StudentNavIcon id="settings" />,
+    },
   ];
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#F8FAFC] text-slate-900">
-      {/* LEFT SIDEBAR: Fixed, Non-Scrollable, Collapses to Pure Icons */}
-      <aside
-        className={`flex h-full shrink-0 flex-col justify-between overflow-hidden border-r border-slate-200 bg-white transition-all duration-200 ${
-          sidebarCollapsed ? "w-[74px]" : "w-64"
-        }`}
-      >
-        <div>
-          <div className="flex h-16 items-center justify-between border-b border-slate-100 px-3.5">
-            {!sidebarCollapsed && (
-              <img
-                src={MGM_LOGO_URL}
-                alt="MGM Logo"
-                className="h-10 w-auto max-w-[165px] object-contain"
-              />
-            )}
+      <NursingLoader portalLabel="MGM Nursing Student LMS" />
+
+      <AppSidebar
+        items={sidebarItems}
+        activeId={activeNav}
+        onSelect={(id) => setActiveNav(id as StudentNav)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        onLogout={handleLogout}
+        footerLinks={
+          isAdminPreview
+            ? [
+                {
+                  href: "/admin",
+                  label: "Admin Console",
+                  icon: (
+                    <svg
+                      className="h-4 w-4 shrink-0"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <line x1="19" y1="12" x2="5" y2="12" />
+                      <polyline points="12 19 5 12 12 5" />
+                    </svg>
+                  ),
+                },
+              ]
+            : []
+        }
+      />
+
+      {/* RIGHT MAIN AREA */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             <button
               type="button"
-              onClick={() => setSidebarCollapsed((prev) => !prev)}
-              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition hover:bg-slate-100 ${
-                sidebarCollapsed ? "mx-auto" : ""
-              }`}
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-lg text-slate-700 md:hidden"
             >
-              {sidebarCollapsed ? (
-                <svg
-                  className="h-4 w-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polyline points="13 17 18 12 13 7" />
-                  <polyline points="6 17 11 12 6 7" />
-                </svg>
-              ) : (
-                <svg
-                  className="h-4 w-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polyline points="11 17 6 12 11 7" />
-                  <polyline points="18 17 13 12 18 7" />
-                </svg>
-              )}
+              ☰
             </button>
-          </div>
-
-          <nav className="mt-4 space-y-1.5 px-2.5">
-            {navItems.map((item) => {
-              const isActive = activeNav === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveNav(item.id)}
-                  title={item.label}
-                  className={`flex w-full cursor-pointer items-center rounded-xl py-3 text-sm font-semibold transition ${
-                    sidebarCollapsed
-                      ? "justify-center px-0"
-                      : "justify-between px-3.5"
-                  } ${
-                    isActive
-                      ? "bg-[#F4F0FF] text-[#6D28D9]"
-                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <StudentNavIcon id={item.id} />
-                    {!sidebarCollapsed && (
-                      <span className="whitespace-nowrap">{item.label}</span>
-                    )}
-                  </div>
-
-                  {!sidebarCollapsed && item.count !== null && (
-                    <span
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
-                        isActive
-                          ? "bg-[#7C3AED] text-white"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {item.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="space-y-2 border-t border-slate-100 p-3">
-          {isAdminPreview && (
-            <Link
-              href="/admin"
-              title="Back to Admin Console"
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold whitespace-nowrap text-slate-800 transition hover:bg-slate-50"
-            >
-              <svg
-                className="h-4 w-4 shrink-0"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <line x1="19" y1="12" x2="5" y2="12" />
-                <polyline points="12 19 5 12 12 5" />
-              </svg>
-              {!sidebarCollapsed && <span>Admin Console</span>}
-            </Link>
-          )}
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Logout"
-            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-white transition hover:bg-slate-800"
-          >
-            <svg
-              className="h-4 w-4 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-              <polyline points="16 17 21 12 16 7" />
-              <line x1="21" y1="12" x2="9" y2="12" />
-            </svg>
-            {!sidebarCollapsed && <span>Logout</span>}
-          </button>
-        </div>
-      </aside>
-
-      {/* RIGHT MAIN AREA: ONLY THIS SIDE SCROLLS */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-6">
-          <div className="relative max-w-md flex-1">
             <input
               type="search"
               placeholder="Search modules, clinical cases, videos..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
+              className="w-full max-w-md rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
             />
           </div>
 
-          <div className="flex shrink-0 items-center gap-4">
+          <div className="flex shrink-0 items-center gap-2.5 sm:gap-4">
             <button
               type="button"
               onClick={() => setActiveNav("modules")}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-[#6D28D9]"
+              className="hidden shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-[#6D28D9] sm:inline-flex"
             >
               <span>Start Learning →</span>
             </button>
 
-            <div className="flex items-center gap-2.5 border-l border-slate-200 pl-4">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-xs font-bold text-white">
+            {/* Interactive Clickable Student Profile Panel */}
+            <button
+              type="button"
+              onClick={() => {
+                if (studentId) {
+                  setProfileOpenId(studentId);
+                } else {
+                  notify(
+                    "error",
+                    "Detailed profile popup is available for assigned student accounts.",
+                  );
+                }
+              }}
+              className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-left transition hover:border-[#7C3AED] hover:bg-[#F4F0FF]/40"
+            >
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-xs font-bold text-white sm:h-9 sm:w-9">
                 {initials}
               </div>
               <div className="hidden text-left sm:block">
                 <p className="text-xs font-bold text-slate-900">
                   {studentName}
                 </p>
-                <p className="text-[11px] text-slate-500">{studentMeta}</p>
+                <p className="text-[11px] font-semibold text-[#6D28D9]">
+                  {currentXp.toLocaleString()} XP • {studentMeta}
+                </p>
               </div>
-            </div>
+            </button>
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-6">
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6">
+          {xpBanner && (
+            <div
+              className={`mb-5 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs font-semibold text-white sm:px-5 sm:text-sm ${
+                xpBanner.type === "success" ? "bg-emerald-600" : "bg-red-600"
+              }`}
+            >
+              <span>{xpBanner.text}</span>
+              <button
+                type="button"
+                onClick={() => setXpBanner(null)}
+                className="shrink-0 cursor-pointer text-xs underline"
+              >
+                Close
+              </button>
+            </div>
+          )}
+
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-bold text-slate-900">
+              <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
                 {activeNav === "dashboard"
                   ? `Welcome Back, ${studentName}`
-                  : activeNav === "modules"
-                    ? "All Nursing Modules"
-                    : activeNav === "video"
-                      ? "Video Lectures"
-                      : activeNav === "pdf"
-                        ? "PDF & Lecture Slides"
-                        : activeNav === "case_study"
-                          ? "Clinical Case Studies"
-                          : activeNav === "notes"
-                            ? "Written Study Notes"
-                            : "Account Settings & Name Correction"}
+                  : activeNav === "timetable"
+                    ? "My Class Timetable"
+                    : activeNav === "modules"
+                      ? "All Nursing Modules"
+                      : activeNav === "video"
+                        ? "Video Lectures"
+                        : activeNav === "pdf"
+                          ? "PDF & Lecture Slides"
+                          : activeNav === "case_study"
+                            ? "Clinical Case Studies"
+                            : activeNav === "notes"
+                              ? "Written Study Notes"
+                              : "Account Settings & Name Correction"}
               </h1>
-              <p className="mt-0.5 text-sm text-slate-500">
+              <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
                 {activeNav === "settings"
                   ? "View your profile details or request a name correction from Admin."
-                  : "MGM Nursing LMS — track your progress, watch lectures, and study clinical cases."}
+                  : activeNav === "timetable"
+                    ? "Real-time lecture schedule and cancellation alerts for your class."
+                    : "MGM Nursing LMS — track your progress, watch lectures, and study clinical cases."}
               </p>
             </div>
 
@@ -639,10 +685,13 @@ export default function StudentLmsClient({
           </div>
 
           {/* =========================================================
-              TAB 1: STUDENT DASHBOARD
+              TAB 1: STUDENT DASHBOARD (ALL ORIGINAL CHARTS + GAMIFICATION)
           ========================================================= */}
           {activeNav === "dashboard" && (
             <div className="space-y-6">
+              {/* Gamification XP & League Status Card */}
+              <GamificationCard xp={currentXp} />
+
               <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div
                   onClick={() => setActiveNav("modules")}
@@ -693,24 +742,26 @@ export default function StudentLmsClient({
                 </div>
 
                 <div
-                  onClick={() => setActiveNav("case_study")}
+                  onClick={() => setActiveNav("timetable")}
                   className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#0EA5E9] p-5 text-white transition hover:scale-[1.01]"
                 >
                   <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#FACC15]" />
                   <p className="relative text-xs font-medium text-sky-100">
-                    Clinical Cases
+                    Scheduled Lectures
                   </p>
                   <div className="relative mt-3 flex items-baseline gap-2.5">
-                    <span className="text-3xl font-bold">{caseCount}</span>
+                    <span className="text-3xl font-bold">
+                      {initialTimetable.length}
+                    </span>
                     <span className="rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-semibold">
-                      {pdfCount} PDFs
+                      {caseCount} Cases
                     </span>
                   </div>
                 </div>
               </section>
 
               <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-4">
+                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-4">
                   <div>
                     <h2 className="text-base font-bold text-slate-900">
                       Learning Target
@@ -779,7 +830,7 @@ export default function StudentLmsClient({
                   </div>
                 </div>
 
-                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-8">
+                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-8">
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="text-base font-bold text-slate-900">
@@ -841,20 +892,20 @@ export default function StudentLmsClient({
                         strokeWidth="2"
                       />
                     </svg>
-                    <div className="mt-2 flex justify-between px-2 text-[11px] font-medium text-slate-400">
+                    <div className="mt-2 flex justify-between px-2 text-[10px] font-medium text-slate-400 sm:text-[11px]">
                       <span>Fundamentals</span>
                       <span>Med-Surg</span>
-                      <span>Clinical Cases</span>
+                      <span>Cases</span>
                       <span>OBG</span>
                       <span>Pediatrics</span>
-                      <span>Pharmacology</span>
+                      <span>Pharma</span>
                     </div>
                   </div>
                 </div>
               </section>
 
               <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-                <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-4">
                   <h2 className="text-base font-bold text-slate-900">
                     Content Mix
                   </h2>
@@ -958,7 +1009,7 @@ export default function StudentLmsClient({
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-4">
                   <div className="mb-4 flex items-center justify-between">
                     <div>
                       <h2 className="text-base font-bold text-slate-900">
@@ -1017,7 +1068,7 @@ export default function StudentLmsClient({
                   )}
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-4">
                   <h2 className="text-base font-bold text-slate-900">
                     Nursing Categories
                   </h2>
@@ -1050,7 +1101,7 @@ export default function StudentLmsClient({
                           >
                             <div className="flex items-center gap-3">
                               <span
-                                className={`flex h-9 w-9 items-center justify-center rounded-xl text-xs font-bold ${
+                                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${
                                   iconColors[idx % iconColors.length]
                                 }`}
                               >
@@ -1060,7 +1111,7 @@ export default function StudentLmsClient({
                                 {cat.name}
                               </span>
                             </div>
-                            <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">
+                            <span className="shrink-0 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">
                               {cat.count}{" "}
                               {cat.count === 1 ? "module" : "modules"}
                             </span>
@@ -1075,12 +1126,23 @@ export default function StudentLmsClient({
           )}
 
           {/* =========================================================
-              TAB 2: SETTINGS (NAME CORRECTION TICKET + HISTORY)
+              TAB 2: REAL-TIME CLASS TIMETABLE (READ-ONLY)
+          ========================================================= */}
+          {activeNav === "timetable" && (
+            <TimetableModule
+              role="student"
+              initialEntries={initialTimetable}
+              studentClassInfo={studentClassInfo}
+              onNotify={notify}
+            />
+          )}
+
+          {/* =========================================================
+              TAB 3: SETTINGS (NAME CORRECTION TICKET + HISTORY)
           ========================================================= */}
           {activeNav === "settings" && (
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-              {/* Left: Submit Name Correction Request */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-7">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-7">
                 <div className="mb-5 border-b border-slate-100 pb-4">
                   <h2 className="text-base font-bold text-slate-900">
                     Request Name Correction
@@ -1160,7 +1222,7 @@ export default function StudentLmsClient({
                   <button
                     type="submit"
                     disabled={submittingTicket}
-                    className="cursor-pointer rounded-xl bg-[#7C3AED] px-6 py-3 text-sm font-bold text-white transition hover:bg-[#6D28D9] disabled:opacity-50"
+                    className="min-h-[44px] cursor-pointer rounded-xl bg-[#7C3AED] px-6 py-3 text-sm font-bold text-white transition hover:bg-[#6D28D9] disabled:opacity-50"
                   >
                     {submittingTicket
                       ? "Submitting Ticket..."
@@ -1169,8 +1231,7 @@ export default function StudentLmsClient({
                 </form>
               </div>
 
-              {/* Right: Student's Submitted Ticket History */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-5">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-5">
                 <h2 className="text-base font-bold text-slate-900">
                   My Correction Tickets ({myCorrections.length})
                 </h2>
@@ -1217,170 +1278,176 @@ export default function StudentLmsClient({
           )}
 
           {/* =========================================================
-              TAB 3: LEARNING SECTIONS (MODULES / VIDEO / PDF / CASES / NOTES)
+              TAB 4: LEARNING SECTIONS (MODULES / VIDEO / PDF / CASES / NOTES)
           ========================================================= */}
-          {activeNav !== "dashboard" && activeNav !== "settings" && (
-            <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-              <div className="space-y-5 xl:col-span-8">
-                {activeNav === "modules" && filteredCourses.length > 0 && (
-                  <div className="flex gap-2 overflow-x-auto pb-1">
-                    {filteredCourses.map((course) => (
-                      <button
-                        key={course.id}
-                        type="button"
-                        onClick={() => openCourse(course.id)}
-                        className={`shrink-0 cursor-pointer rounded-xl px-4 py-2 text-xs font-semibold transition ${
-                          activeCourse?.id === course.id
-                            ? "bg-[#7C3AED] text-white"
-                            : "border border-slate-200 bg-white text-slate-700 hover:border-[#7C3AED]"
-                        }`}
-                      >
-                        {course.title}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {!activeLesson ? (
-                  <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
-                    No study material available in this section yet.
-                  </div>
-                ) : (
-                  <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
-                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
-                      <div>
-                        <span className="rounded-md bg-[#F4F0FF] px-2.5 py-1 text-[11px] font-bold text-[#6D28D9] uppercase">
-                          {activeLesson.content_type.replace("_", " ")}
-                        </span>
-                        <h2 className="mt-2 text-xl font-bold text-slate-900">
-                          {activeLesson.title}
-                        </h2>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => toggleCompleted(activeLesson.id)}
-                        className={`cursor-pointer rounded-xl px-4 py-2 text-xs font-semibold transition ${
-                          completedIds.includes(activeLesson.id)
-                            ? "bg-emerald-600 text-white"
-                            : "bg-[#111827] text-white hover:bg-slate-800"
-                        }`}
-                      >
-                        {completedIds.includes(activeLesson.id)
-                          ? "✓ Completed"
-                          : "Mark as Completed"}
-                      </button>
-                    </div>
-
-                    {embed && (
-                      <div className="overflow-hidden rounded-xl border border-slate-200 bg-black">
-                        {embed.kind === "video" ? (
-                          <video
-                            key={embed.src}
-                            src={embed.src}
-                            controls
-                            className="aspect-video w-full"
-                          />
-                        ) : (
-                          <iframe
-                            key={embed.src}
-                            src={embed.src}
-                            allow="autoplay; fullscreen"
-                            allowFullScreen
-                            className={`w-full border-0 ${
-                              activeLesson.content_type === "pdf"
-                                ? "h-[620px] bg-white"
-                                : "aspect-video"
-                            }`}
-                            title={activeLesson.title}
-                          />
-                        )}
-                      </div>
-                    )}
-
-                    {activeLesson.resource_url && (
-                      <div>
-                        <a
-                          href={activeLesson.resource_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+          {activeNav !== "dashboard" &&
+            activeNav !== "settings" &&
+            activeNav !== "timetable" && (
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+                <div className="space-y-5 xl:col-span-8">
+                  {activeNav === "modules" && filteredCourses.length > 0 && (
+                    <div className="flex gap-2 overflow-x-auto pb-1">
+                      {filteredCourses.map((course) => (
+                        <button
+                          key={course.id}
+                          type="button"
+                          onClick={() => openCourse(course.id)}
+                          className={`shrink-0 cursor-pointer rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                            activeCourse?.id === course.id
+                              ? "bg-[#7C3AED] text-white"
+                              : "border border-slate-200 bg-white text-slate-700 hover:border-[#7C3AED]"
+                          }`}
                         >
-                          Open Resource in New Tab ↗
-                        </a>
-                      </div>
-                    )}
+                          {course.title}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
-                    {activeLesson.content_body && (
-                      <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-5">
-                        <h3 className="mb-2 text-xs font-bold tracking-wider text-slate-500 uppercase">
-                          {activeLesson.content_type === "case_study"
-                            ? "Clinical Case Details"
-                            : "Study Notes & Instructions"}
-                        </h3>
-                        <p className="whitespace-pre-line text-sm leading-7 text-slate-800">
-                          {activeLesson.content_body}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="xl:col-span-4">
-                <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                  <h3 className="mb-3 text-sm font-bold text-slate-900">
-                    {activeNav === "modules" && activeCourse
-                      ? `${activeCourse.title} (${displayedLessons.length})`
-                      : `Materials (${displayedLessons.length})`}
-                  </h3>
-
-                  {displayedLessons.length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      No lessons found here.
-                    </p>
+                  {!activeLesson ? (
+                    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
+                      No study material available in this section yet.
+                    </div>
                   ) : (
-                    <div className="space-y-2">
-                      {displayedLessons.map((lesson, idx) => {
-                        const isCurrent = activeLesson?.id === lesson.id;
-                        const isDone = completedIds.includes(lesson.id);
-                        return (
-                          <button
-                            key={lesson.id}
-                            type="button"
-                            onClick={() => setActiveLessonId(lesson.id)}
-                            className={`flex w-full cursor-pointer items-start justify-between gap-2 rounded-xl border px-3.5 py-3 text-left text-sm transition ${
-                              isCurrent
-                                ? "border-[#7C3AED] bg-[#F4F0FF] font-semibold text-[#5B21B6]"
-                                : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
-                            }`}
+                    <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+                      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                        <div>
+                          <span className="rounded-md bg-[#F4F0FF] px-2.5 py-1 text-[11px] font-bold text-[#6D28D9] uppercase">
+                            {activeLesson.content_type.replace("_", " ")}
+                          </span>
+                          <h2 className="mt-2 text-lg font-bold text-slate-900 sm:text-xl">
+                            {activeLesson.title}
+                          </h2>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleCompleted(activeLesson.id)}
+                          className={`min-h-[40px] cursor-pointer rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                            completedIds.includes(activeLesson.id)
+                              ? "bg-emerald-600 text-white"
+                              : "bg-[#111827] text-white hover:bg-slate-800"
+                          }`}
+                        >
+                          {completedIds.includes(activeLesson.id)
+                            ? "✓ Completed"
+                            : `Mark as Completed (+${
+                                activeLesson.content_type === "case_study"
+                                  ? 50
+                                  : 25
+                              } XP)`}
+                        </button>
+                      </div>
+
+                      {embed && (
+                        <div className="overflow-hidden rounded-xl border border-slate-200 bg-black">
+                          {embed.kind === "video" ? (
+                            <video
+                              key={embed.src}
+                              src={embed.src}
+                              controls
+                              className="aspect-video w-full"
+                            />
+                          ) : (
+                            <iframe
+                              key={embed.src}
+                              src={embed.src}
+                              allow="autoplay; fullscreen"
+                              allowFullScreen
+                              className={`w-full border-0 ${
+                                activeLesson.content_type === "pdf"
+                                  ? "h-[480px] bg-white sm:h-[620px]"
+                                  : "aspect-video"
+                              }`}
+                              title={activeLesson.title}
+                            />
+                          )}
+                        </div>
+                      )}
+
+                      {activeLesson.resource_url && (
+                        <div>
+                          <a
+                            href={activeLesson.resource_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[40px] items-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
                           >
-                            <div>
-                              <span className="mr-1.5 text-xs opacity-60">
-                                {idx + 1}.
-                              </span>
-                              {lesson.title}
-                              <p className="mt-0.5 text-[11px] font-normal uppercase opacity-70">
-                                {lesson.content_type.replace("_", " ")}
-                              </p>
-                            </div>
-                            {isDone && (
-                              <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                                ✓
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
+                            Open Resource in New Tab ↗
+                          </a>
+                        </div>
+                      )}
+
+                      {activeLesson.content_body && (
+                        <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-4 sm:p-5">
+                          <h3 className="mb-2 text-xs font-bold tracking-wider text-slate-500 uppercase">
+                            {activeLesson.content_type === "case_study"
+                              ? "Clinical Case Details"
+                              : "Study Notes & Instructions"}
+                          </h3>
+                          <p className="whitespace-pre-line text-sm leading-7 text-slate-800">
+                            {activeLesson.content_body}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
+
+                <div className="xl:col-span-4">
+                  <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                    <h3 className="mb-3 text-sm font-bold text-slate-900">
+                      {activeNav === "modules" && activeCourse
+                        ? `${activeCourse.title} (${displayedLessons.length})`
+                        : `Materials (${displayedLessons.length})`}
+                    </h3>
+
+                    {displayedLessons.length === 0 ? (
+                      <p className="text-xs text-slate-500">
+                        No lessons found here.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {displayedLessons.map((lesson, idx) => {
+                          const isCurrent = activeLesson?.id === lesson.id;
+                          const isDone = completedIds.includes(lesson.id);
+                          return (
+                            <button
+                              key={lesson.id}
+                              type="button"
+                              onClick={() => setActiveLessonId(lesson.id)}
+                              className={`flex w-full cursor-pointer items-start justify-between gap-2 rounded-xl border px-3.5 py-3 text-left text-sm transition ${
+                                isCurrent
+                                  ? "border-[#7C3AED] bg-[#F4F0FF] font-semibold text-[#5B21B6]"
+                                  : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                              }`}
+                            >
+                              <div>
+                                <span className="mr-1.5 text-xs opacity-60">
+                                  {idx + 1}.
+                                </span>
+                                {lesson.title}
+                                <p className="mt-0.5 text-[11px] font-normal uppercase opacity-70">
+                                  {lesson.content_type.replace("_", " ")}
+                                </p>
+                              </div>
+                              {isDone && (
+                                <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                                  ✓
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            )}
         </main>
 
-        <footer className="flex h-12 shrink-0 items-center justify-center gap-2.5 border-t border-slate-200 bg-white px-6 text-xs font-medium text-slate-600">
+        <footer className="flex h-12 shrink-0 items-center justify-center gap-2.5 border-t border-slate-200 bg-white px-4 text-xs font-medium text-slate-600">
           <span>Designed and developed by</span>
           <a
             href={COMPANY_SITE_URL}
@@ -1396,6 +1463,13 @@ export default function StudentLmsClient({
           </a>
         </footer>
       </div>
+
+      {/* INTERACTIVE STUDENT PROFILE MODAL */}
+      <StudentProfileModal
+        studentId={profileOpenId}
+        viewerRole="student"
+        onClose={() => setProfileOpenId(null)}
+      />
     </div>
   );
 }

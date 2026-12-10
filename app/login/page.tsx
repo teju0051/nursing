@@ -8,7 +8,7 @@ const REMEMBER_KEY = "mgm_lms_remembered_username";
 const INTERNAL_EMAIL_DOMAIN = "mgmccsitcoc.com";
 const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "1.0.9";
 
-const MGM_LOGO_URL = "https://mgmccsitcoc.org/images/logo.png";
+const MGM_LOGO_URL = "https://mgmmcha.org/images/logos/mgmlogo.png";
 const COMPANY_LOGO_URL =
   "https://teju0051.github.io/Assets/zentehc-remove-bg.png";
 const COMPANY_SITE_URL = "https://zen-tech.vercel.app/";
@@ -83,7 +83,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex h-screen w-full flex-col overflow-hidden bg-white text-slate-900">
+    <div className="flex min-h-screen w-full flex-col overflow-x-hidden bg-white text-slate-900">
       {/* Main Split Workspace */}
       <div className="relative flex w-full flex-1 overflow-hidden">
         {/* LEFT SIDE: Pink Geometric Backdrop + MGM Logo + Illustration */}
@@ -99,13 +99,16 @@ export default function LoginPage() {
             <polygon points="0,580 210,800 0,800" fill="#FCE7F3" />
           </svg>
 
-          {/* Top-Left Logo */}
+          {/* Top-Left Logo + MGM Nursing */}
           <div className="relative z-10 flex items-center gap-3">
             <img
               src={MGM_LOGO_URL}
-              alt="MGM Logo"
-              className="h-14 w-auto max-w-[300px] object-contain"
+              alt="MGM Nursing Logo"
+              className="h-12 w-12 rounded-xl object-contain"
             />
+            <span className="text-xl font-extrabold tracking-tight text-slate-900">
+              MGM Nursing
+            </span>
           </div>
 
           {/* Bottom-Left Illustration: Student + Laptop + Pink Lock Badge */}
@@ -247,14 +250,17 @@ export default function LoginPage() {
         </section>
 
         {/* RIGHT SIDE: Pure White Login Form */}
-        <section className="relative flex flex-1 flex-col justify-between bg-white px-6 py-8 sm:px-12 lg:px-16">
-          <div className="flex items-center justify-between">
-            <div className="lg:hidden">
+        <section className="relative flex flex-1 flex-col justify-between bg-white px-5 py-6 sm:px-12 lg:px-16">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 lg:hidden">
               <img
                 src={MGM_LOGO_URL}
-                alt="MGM Logo"
-                className="h-11 w-auto object-contain"
+                alt="MGM Nursing Logo"
+                className="h-10 w-10 rounded-lg object-contain"
               />
+              <span className="text-base font-extrabold tracking-tight text-slate-900">
+                MGM Nursing
+              </span>
             </div>
 
             <div className="ml-auto">
@@ -266,7 +272,7 @@ export default function LoginPage() {
 
           <div className="mx-auto my-auto w-full max-w-[420px] py-6">
             <div className="border-b border-slate-100 pb-5">
-              <h1 className="text-3xl font-bold tracking-tight text-slate-900">
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
                 Account Login
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-slate-500">
@@ -385,7 +391,7 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#EC4899] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#DB2777] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70"
+                className="flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#EC4899] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#DB2777] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70"
               >
                 {loading ? (
                   <>

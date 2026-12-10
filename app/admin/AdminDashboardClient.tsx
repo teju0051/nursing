@@ -2,9 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import NursingLoader from "@/components/NursingLoader";
+import AppSidebar, { type SidebarNavItem } from "@/components/AppSidebar";
+import TimetableModule from "@/components/TimetableModule";
+import StudentProfileModal from "@/components/StudentProfileModal";
+import { getLeagueProgress } from "@/lib/gamification";
+import type { TimetableEntry } from "@/app/actions/timetable";
 import {
   approveAdmissionRequestAction,
   createStudentAccountAction,
@@ -18,7 +22,6 @@ import {
   updateStudentAccountAction,
 } from "./actions";
 
-const MGM_LOGO_URL = "https://mgmccsitcoc.org/images/logo.png";
 const COMPANY_LOGO_URL =
   "https://teju0051.github.io/Assets/zentehc-remove-bg.png";
 const COMPANY_SITE_URL = "https://zen-tech.vercel.app/";
@@ -56,8 +59,10 @@ type StudentRecord = {
   assigned_email: string;
   academic_year: string;
   course_program: string;
+  division?: string;
   batch?: string;
   academic_status?: "active" | "passed" | "repeated";
+  total_xp?: number;
   is_active: boolean;
   created_at: string;
 };
@@ -106,6 +111,7 @@ type AdmissionRequest = {
 
 type AdminSection =
   | "dashboard"
+  | "timetable"
   | "new_id"
   | "all_students"
   | "faculty"
@@ -203,6 +209,23 @@ function NavIcon({ id }: { id: AdminSection }) {
           <rect x="14" y="3" width="7" height="7" rx="1.5" />
           <rect x="14" y="14" width="7" height="7" rx="1.5" />
           <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        </svg>
+      );
+    case "timetable":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="3" y="4" width="18" height="18" rx="2" />
+          <line x1="16" y1="2" x2="16" y2="6" />
+          <line x1="8" y1="2" x2="8" y2="6" />
+          <line x1="3" y1="10" x2="21" y2="10" />
         </svg>
       );
     case "new_id":
@@ -312,6 +335,7 @@ export default function AdminDashboardClient({
   initialTeachers = [],
   initialCorrections = [],
   initialAdmissionRequests = [],
+  initialTimetable = [],
 }: {
   adminEmail: string;
   initialCourses: Course[];
@@ -320,12 +344,16 @@ export default function AdminDashboardClient({
   initialTeachers?: TeacherRecord[];
   initialCorrections?: CorrectionRequest[];
   initialAdmissionRequests?: AdmissionRequest[];
+  initialTimetable?: TimetableEntry[];
 }) {
   const router = useRouter();
   const supabase = createClient();
 
   const [section, setSection] = useState<AdminSection>("dashboard");
   const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [profileStudentId, setProfileStudentId] = useState<string | null>(null);
+
   const [search, setSearch] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
   const [studentBatchFilter, setStudentBatchFilter] = useState("All");
@@ -1038,246 +1066,149 @@ export default function AdminDashboardClient({
   const selectedTypeConfig =
     MATERIAL_TYPES.find((m) => m.value === materialType) || MATERIAL_TYPES[0];
 
-  const navItems: {
-    id: AdminSection;
-    label: string;
-    count: number | null;
-    highlight?: boolean;
-  }[] = [
-    { id: "dashboard", label: "Dashboard", count: null },
-    { id: "new_id", label: "New ID Creation", count: null },
-    { id: "all_students", label: "All Students", count: students.length },
-    { id: "faculty", label: "Faculty / Staff", count: teachers.length },
+  // Desktop & Tablet: all shown in aside; Mobile drawer: top 4 + More
+  const sidebarItems: SidebarNavItem[] = [
+    { id: "dashboard", label: "Dashboard", icon: <NavIcon id="dashboard" /> },
+    {
+      id: "timetable",
+      label: "Timetable",
+      icon: <NavIcon id="timetable" />,
+      count: initialTimetable.length,
+    },
+    {
+      id: "all_students",
+      label: "All Students",
+      icon: <NavIcon id="all_students" />,
+      count: students.length,
+    },
+    {
+      id: "faculty",
+      label: "Faculty / Staff",
+      icon: <NavIcon id="faculty" />,
+      count: teachers.length,
+    },
+    { id: "new_id", label: "New ID Creation", icon: <NavIcon id="new_id" /> },
     {
       id: "corrections",
       label: "Corrections & Requests",
+      icon: <NavIcon id="corrections" />,
       count: totalPendingTickets,
       highlight: totalPendingTickets > 0,
     },
-    { id: "subjects", label: "Subjects", count: courses.length },
-    { id: "materials", label: "Study Material", count: lessons.length },
+    {
+      id: "subjects",
+      label: "Subjects",
+      icon: <NavIcon id="subjects" />,
+      count: courses.length,
+    },
+    {
+      id: "materials",
+      label: "Study Material",
+      icon: <NavIcon id="materials" />,
+      count: lessons.length,
+    },
   ];
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#F8FAFC] text-slate-900">
       <NursingLoader portalLabel="MGM Nursing Admin ERP" />
 
-      {/* LEFT SIDEBAR: Fixed, Non-Scrollable, Collapses to Pure Icons */}
-      <aside
-        className={`flex h-full shrink-0 flex-col justify-between overflow-hidden border-r border-slate-200 bg-white transition-all duration-200 ${
-          leftCollapsed ? "w-[74px]" : "w-64"
-        }`}
-      >
-        <div>
-          <div className="flex h-16 items-center justify-between border-b border-slate-100 px-3.5">
-            {!leftCollapsed && (
-              <img
-                src={MGM_LOGO_URL}
-                alt="MGM Logo"
-                className="h-10 w-auto max-w-[165px] object-contain"
-              />
-            )}
-            <button
-              type="button"
-              onClick={() => setLeftCollapsed((prev) => !prev)}
-              title={leftCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition hover:bg-slate-100 ${
-                leftCollapsed ? "mx-auto" : ""
-              }`}
-            >
-              {leftCollapsed ? (
-                <svg
-                  className="h-4 w-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polyline points="13 17 18 12 13 7" />
-                  <polyline points="6 17 11 12 6 7" />
-                </svg>
-              ) : (
-                <svg
-                  className="h-4 w-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polyline points="11 17 6 12 11 7" />
-                  <polyline points="18 17 13 12 18 7" />
-                </svg>
-              )}
-            </button>
-          </div>
-
-          <nav className="mt-4 space-y-1 px-2.5">
-            {navItems.map((item) => {
-              const isActive = section === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setSection(item.id)}
-                  title={item.label}
-                  className={`relative flex w-full cursor-pointer items-center rounded-xl py-2.5 text-sm font-semibold transition ${
-                    leftCollapsed
-                      ? "justify-center px-0"
-                      : "justify-between px-3.5"
-                  } ${
-                    isActive
-                      ? "bg-[#F4F0FF] text-[#6D28D9]"
-                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <NavIcon id={item.id} />
-                    {!leftCollapsed && (
-                      <span className="truncate">{item.label}</span>
-                    )}
-                  </div>
-
-                  {!leftCollapsed && item.count !== null && (
-                    <span
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
-                        item.highlight
-                          ? "bg-rose-600 text-white"
-                          : isActive
-                            ? "bg-[#7C3AED] text-white"
-                            : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {item.count}
-                    </span>
-                  )}
-
-                  {leftCollapsed && item.highlight && (
-                    <span className="absolute top-2 right-3 h-2 w-2 rounded-full bg-rose-600" />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="space-y-2 border-t border-slate-100 p-3">
-          <Link
-            href="/teacher"
-            target="_blank"
-            title="Preview Faculty Portal"
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold whitespace-nowrap text-slate-800 transition hover:bg-slate-50"
-          >
-            <svg
-              className="h-4 w-4 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
-              <path d="M6 12v5c3 3 9 3 12 0v-5" />
-            </svg>
-            {!leftCollapsed && <span>Faculty View</span>}
-          </Link>
-
-          <Link
-            href="/student"
-            target="_blank"
-            title="Preview Student LMS"
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold whitespace-nowrap text-slate-800 transition hover:bg-slate-50"
-          >
-            <svg
-              className="h-4 w-4 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-              <polyline points="15 3 21 3 21 9" />
-              <line x1="10" y1="14" x2="21" y2="3" />
-            </svg>
-            {!leftCollapsed && <span>Student View</span>}
-          </Link>
-
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Logout"
-            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-3 py-2 text-xs font-semibold whitespace-nowrap text-white transition hover:bg-slate-800"
-          >
-            <svg
-              className="h-4 w-4 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-              <polyline points="16 17 21 12 16 7" />
-              <line x1="21" y1="12" x2="9" y2="12" />
-            </svg>
-            {!leftCollapsed && <span>Logout</span>}
-          </button>
-        </div>
-      </aside>
+      <AppSidebar
+        items={sidebarItems}
+        activeId={section}
+        onSelect={(id) => setSection(id as AdminSection)}
+        collapsed={leftCollapsed}
+        onToggleCollapse={() => setLeftCollapsed((prev) => !prev)}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        onLogout={handleLogout}
+        footerLinks={[
+          {
+            href: "/teacher",
+            label: "Faculty View",
+            newTab: true,
+            icon: <NavIcon id="faculty" />,
+          },
+          {
+            href: "/student",
+            label: "Student View",
+            newTab: true,
+            icon: (
+              <svg
+                className="h-4 w-4 shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                <polyline points="15 3 21 3 21 9" />
+                <line x1="10" y1="14" x2="21" y2="3" />
+              </svg>
+            ),
+          },
+        ]}
+      />
 
       {/* MAIN WORKSPACE: Full Width, Scrollable */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-6">
-          <div className="relative max-w-md flex-1">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-lg text-slate-700 md:hidden"
+            >
+              ☰
+            </button>
             <input
               type="search"
               placeholder="Quick search students, faculty, tickets, or subjects..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
+              className="w-full max-w-md rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
             />
           </div>
 
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setSection("faculty")}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold whitespace-nowrap text-slate-800 hover:bg-slate-50"
+              className="hidden shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold whitespace-nowrap text-slate-800 hover:bg-slate-50 lg:inline-flex"
             >
               + Add Faculty
             </button>
             <button
               type="button"
               onClick={() => setSection("new_id")}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-[#6D28D9]"
+              className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C3AED] px-3 py-2 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-[#6D28D9] sm:px-4"
             >
               <span>+</span>
-              <span>New Student ID</span>
+              <span className="hidden sm:inline">New Student ID</span>
+              <span className="sm:hidden">New ID</span>
             </button>
 
-            <div className="flex items-center gap-2.5 border-l border-slate-200 pl-3">
+            <div className="hidden items-center gap-2.5 border-l border-slate-200 pl-3 sm:flex">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#7C3AED] text-xs font-bold text-white">
                 AD
               </div>
-              <div className="hidden text-left sm:block">
+              <div className="text-left">
                 <p className="text-xs font-bold text-slate-900">MGM Admin</p>
-                <p className="text-[11px] text-slate-500">{adminEmail}</p>
+                <p className="max-w-[140px] truncate text-[11px] text-slate-500">
+                  {adminEmail}
+                </p>
               </div>
             </div>
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6">
           {banner && (
             <div
-              className={`mb-5 flex items-center justify-between rounded-2xl px-5 py-3.5 text-sm font-semibold text-white ${
+              className={`mb-5 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs font-semibold text-white sm:px-5 sm:text-sm ${
                 banner.type === "success" ? "bg-emerald-600" : "bg-red-600"
               }`}
             >
@@ -1293,24 +1224,26 @@ export default function AdminDashboardClient({
           )}
 
           {/* Greeting Row */}
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-bold text-slate-900">
+              <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
                 {section === "dashboard"
                   ? "Welcome Back, Admin"
-                  : section === "new_id"
-                    ? "New ID Creation"
-                    : section === "all_students"
-                      ? "All Students Directory"
-                      : section === "faculty"
-                        ? "Faculty & Staff Management"
-                        : section === "corrections"
-                          ? "Corrections & Admission Requests"
-                          : section === "subjects"
-                            ? "Subjects & Curriculum"
-                            : "Study Materials & Uploads"}
+                  : section === "timetable"
+                    ? "Master Timetable Management"
+                    : section === "new_id"
+                      ? "New ID Creation"
+                      : section === "all_students"
+                        ? "All Students Directory"
+                        : section === "faculty"
+                          ? "Faculty & Staff Management"
+                          : section === "corrections"
+                            ? "Corrections & Admission Requests"
+                            : section === "subjects"
+                              ? "Subjects & Curriculum"
+                              : "Study Materials & Uploads"}
               </h1>
-              <p className="mt-0.5 text-sm text-slate-500">
+              <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
                 MGM Nursing ERP &amp; LMS — enterprise academic and learning
                 administration.
               </p>
@@ -1328,11 +1261,10 @@ export default function AdminDashboardClient({
           </div>
 
           {/* =========================================================
-              TAB 1: DASHBOARD (FULL RESTORED ANALYTICS, CHARTS & STATS)
+              TAB 1: DASHBOARD (ALL RESTORED ANALYTICS + INTERACTIVE PROFILES)
           ========================================================= */}
           {section === "dashboard" && (
             <div className="space-y-6">
-              {/* 4 Vibrant KPI Cards */}
               <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div
                   onClick={() => setSection("all_students")}
@@ -1410,9 +1342,9 @@ export default function AdminDashboardClient({
                 </div>
               </section>
 
-              {/* Middle Analytics Row: Curriculum Readiness Gauge + Year-Wise Bar Chart */}
+              {/* Middle Analytics Row */}
               <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-4">
+                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-4">
                   <div>
                     <h2 className="text-base font-bold text-slate-900">
                       Curriculum Readiness
@@ -1481,7 +1413,7 @@ export default function AdminDashboardClient({
                   </div>
                 </div>
 
-                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-8">
+                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-8">
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="text-base font-bold text-slate-900">
@@ -1503,7 +1435,7 @@ export default function AdminDashboardClient({
                     </div>
                   </div>
 
-                  <div className="grid h-48 grid-cols-4 items-end gap-6 pt-6">
+                  <div className="grid h-48 grid-cols-4 items-end gap-3 pt-6 sm:gap-6">
                     {yearStudentStats.map((item) => {
                       const stHeight = Math.max(
                         10,
@@ -1518,13 +1450,13 @@ export default function AdminDashboardClient({
                           key={item.year}
                           className="flex h-full flex-col items-center justify-end gap-2"
                         >
-                          <div className="flex h-full items-end gap-2">
+                          <div className="flex h-full items-end gap-1.5 sm:gap-2">
                             <div className="flex h-full flex-col items-center justify-end">
                               <span className="mb-1 text-[11px] font-bold text-[#6D28D9]">
                                 {item.students}
                               </span>
                               <div
-                                className="w-7 rounded-t-lg bg-[#7C3AED] transition-all sm:w-9"
+                                className="w-5 rounded-t-lg bg-[#7C3AED] transition-all sm:w-9"
                                 style={{ height: `${stHeight}%` }}
                               />
                             </div>
@@ -1533,12 +1465,12 @@ export default function AdminDashboardClient({
                                 {item.subjects}
                               </span>
                               <div
-                                className="w-7 rounded-t-lg bg-[#2563EB] transition-all sm:w-9"
+                                className="w-5 rounded-t-lg bg-[#2563EB] transition-all sm:w-9"
                                 style={{ height: `${subHeight}%` }}
                               />
                             </div>
                           </div>
-                          <span className="text-xs font-semibold text-slate-600">
+                          <span className="text-center text-[11px] font-semibold text-slate-600 sm:text-xs">
                             {item.year}
                           </span>
                         </div>
@@ -1548,9 +1480,9 @@ export default function AdminDashboardClient({
                 </div>
               </section>
 
-              {/* Bottom Analytics Row: Content Mix Donut + Recent Students + Pending Requests */}
+              {/* Bottom Analytics Row */}
               <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-                <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-4">
                   <h2 className="text-base font-bold text-slate-900">
                     Content Mix
                   </h2>
@@ -1654,14 +1586,15 @@ export default function AdminDashboardClient({
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-4">
+                {/* Interactive Recent Students (Click opens StudentProfileModal) */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-4">
                   <div className="mb-4 flex items-center justify-between">
                     <div>
                       <h2 className="text-base font-bold text-slate-900">
                         Recent Students
                       </h2>
                       <p className="text-xs text-slate-500">
-                        Latest assigned @mgmccsitcoc.com IDs
+                        Click any profile to inspect XP, league &amp; exams
                       </p>
                     </div>
                     <button
@@ -1687,30 +1620,37 @@ export default function AdminDashboardClient({
                       </button>
                     </div>
                   ) : (
-                    <div className="space-y-3">
-                      {students.slice(0, 4).map((st) => (
-                        <div
-                          key={st.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 p-3"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-bold text-slate-900">
-                              {st.display_name || st.full_name}
-                            </p>
-                            <p className="truncate font-mono text-[11px] text-[#6D28D9]">
-                              {st.assigned_email}
-                            </p>
-                          </div>
-                          <span className="shrink-0 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-700">
-                            {st.academic_year}
-                          </span>
-                        </div>
-                      ))}
+                    <div className="space-y-2.5">
+                      {students.slice(0, 4).map((st) => {
+                        const { current } = getLeagueProgress(st.total_xp ?? 0);
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => setProfileStudentId(st.id)}
+                            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-100 p-3 text-left transition hover:border-[#7C3AED] hover:bg-[#F4F0FF]/40"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-bold text-slate-900">
+                                {st.display_name || st.full_name}
+                              </p>
+                              <p className="truncate font-mono text-[11px] text-[#6D28D9]">
+                                {st.assigned_email}
+                              </p>
+                            </div>
+                            <span
+                              className={`shrink-0 rounded-lg px-2 py-1 text-[10px] font-bold ${current.accentBg} ${current.accentText}`}
+                            >
+                              {st.total_xp ?? 0} XP
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-4">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-4">
                   <div className="mb-4 flex items-center justify-between">
                     <div>
                       <h2 className="text-base font-bold text-slate-900">
@@ -1780,10 +1720,22 @@ export default function AdminDashboardClient({
           )}
 
           {/* =========================================================
-              TAB 2: NEW STUDENT ID CREATION (WITH CUSTOM BATCH AUTO-SAVE)
+              TAB 2: MASTER TIMETABLE MODULE
+          ========================================================= */}
+          {section === "timetable" && (
+            <TimetableModule
+              role="admin"
+              initialEntries={initialTimetable}
+              teachers={teachers}
+              onNotify={notify}
+            />
+          )}
+
+          {/* =========================================================
+              TAB 3: NEW STUDENT ID CREATION (WITH CUSTOM BATCH AUTO-SAVE)
           ========================================================= */}
           {section === "new_id" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
@@ -1910,7 +1862,6 @@ export default function AdminDashboardClient({
                   </div>
                 </div>
 
-                {/* Batch Selector + Manual Custom Batch Auto-Save */}
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                   <div>
                     <label className="mb-1.5 block text-xs font-bold text-slate-700">
@@ -1959,7 +1910,7 @@ export default function AdminDashboardClient({
                 <button
                   type="submit"
                   disabled={creatingStudent}
-                  className="cursor-pointer rounded-xl bg-[#0F172A] px-6 py-3 text-sm font-bold text-white transition hover:bg-slate-800 disabled:opacity-50"
+                  className="min-h-[44px] cursor-pointer rounded-xl bg-[#0F172A] px-6 py-3 text-sm font-bold text-white transition hover:bg-slate-800 disabled:opacity-50"
                 >
                   {creatingStudent
                     ? "Creating Student Account..."
@@ -1970,11 +1921,11 @@ export default function AdminDashboardClient({
           )}
 
           {/* =========================================================
-              TAB 3: ALL STUDENTS + BATCH AUTO-PROMOTION
+              TAB 4: ALL STUDENTS + BATCH AUTO-PROMOTION + PROFILE POPUP
           ========================================================= */}
           {section === "all_students" && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-purple-200 bg-[#F4F0FF]/50 p-5">
+              <div className="rounded-2xl border border-purple-200 bg-[#F4F0FF]/50 p-4 sm:p-5">
                 <div className="flex flex-wrap items-end justify-between gap-4">
                   <div>
                     <h2 className="text-sm font-bold text-[#5B21B6]">
@@ -2030,15 +1981,15 @@ export default function AdminDashboardClient({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-white p-6">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-base font-bold text-slate-900">
                       All Students ({filteredStudents.length})
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Search by name, phone, email, or filter by batch and
-                      status.
+                      Click any student&apos;s name or Profile button to view
+                      their XP, league, academic progress, and exam history.
                     </p>
                   </div>
 
@@ -2076,7 +2027,7 @@ export default function AdminDashboardClient({
                 </div>
 
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full text-left text-sm">
+                  <table className="w-full min-w-[780px] text-left text-sm">
                     <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
                       <tr>
                         <th className="px-4 py-3">
@@ -2085,6 +2036,7 @@ export default function AdminDashboardClient({
                         <th className="px-4 py-3">Assigned ID</th>
                         <th className="px-4 py-3">Phone</th>
                         <th className="px-4 py-3">Course / Year / Batch</th>
+                        <th className="px-4 py-3">XP / League</th>
                         <th className="px-4 py-3">Status</th>
                         <th className="px-4 py-3 text-right">Actions</th>
                       </tr>
@@ -2103,6 +2055,7 @@ export default function AdminDashboardClient({
                             All Years • Testing
                           </span>
                         </td>
+                        <td className="px-4 py-3 text-xs text-slate-400">—</td>
                         <td className="px-4 py-3">
                           <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-[11px] font-bold uppercase text-slate-600">
                             Test
@@ -2116,7 +2069,7 @@ export default function AdminDashboardClient({
                       {filteredStudents.length === 0 ? (
                         <tr>
                           <td
-                            colSpan={6}
+                            colSpan={7}
                             className="px-4 py-8 text-center text-sm text-slate-500"
                           >
                             No matching students found.
@@ -2125,18 +2078,27 @@ export default function AdminDashboardClient({
                       ) : (
                         filteredStudents.map((st) => {
                           const status = st.academic_status || "active";
+                          const { current } = getLeagueProgress(
+                            st.total_xp ?? 0,
+                          );
                           return (
                             <tr key={st.id} className="hover:bg-slate-50/60">
                               <td className="px-4 py-3">
-                                <p className="font-bold text-slate-900">
-                                  {st.full_name}
-                                </p>
-                                {st.display_name &&
-                                  st.display_name !== st.full_name && (
-                                    <p className="text-[11px] text-[#6D28D9]">
-                                      Display: {st.display_name}
-                                    </p>
-                                  )}
+                                <button
+                                  type="button"
+                                  onClick={() => setProfileStudentId(st.id)}
+                                  className="cursor-pointer text-left hover:underline"
+                                >
+                                  <p className="font-bold text-slate-900">
+                                    {st.full_name}
+                                  </p>
+                                  {st.display_name &&
+                                    st.display_name !== st.full_name && (
+                                      <p className="text-[11px] text-[#6D28D9]">
+                                        Display: {st.display_name}
+                                      </p>
+                                    )}
+                                </button>
                               </td>
                               <td className="px-4 py-3 font-mono text-xs font-bold text-[#6D28D9]">
                                 {st.assigned_email}
@@ -2151,6 +2113,13 @@ export default function AdminDashboardClient({
                                 • {st.academic_year}
                                 <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
                                   {st.batch || "2026-2030"}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3">
+                                <span
+                                  className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${current.accentBg} ${current.accentText}`}
+                                >
+                                  {st.total_xp ?? 0} XP • {current.name}
                                 </span>
                               </td>
                               <td className="px-4 py-3">
@@ -2170,8 +2139,15 @@ export default function AdminDashboardClient({
                                 <div className="inline-flex items-center gap-2">
                                   <button
                                     type="button"
+                                    onClick={() => setProfileStudentId(st.id)}
+                                    className="cursor-pointer rounded-lg bg-[#F4F0FF] px-2.5 py-1 text-xs font-bold text-[#6D28D9]"
+                                  >
+                                    Profile
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() => openEditModal(st)}
-                                    className="cursor-pointer rounded-lg border border-slate-200 px-3 py-1 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                                    className="cursor-pointer rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
                                   >
                                     Edit
                                   </button>
@@ -2196,11 +2172,11 @@ export default function AdminDashboardClient({
           )}
 
           {/* =========================================================
-              TAB 4: FACULTY / STAFF (MULTI-DEPT, MULTI-YEAR, MULTI-SUBJECT)
+              TAB 5: FACULTY / STAFF (MULTI-DEPT, MULTI-YEAR, MULTI-SUBJECT)
           ========================================================= */}
           {section === "faculty" && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-slate-200 bg-white p-6">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
                 <div className="mb-5 border-b border-slate-100 pb-4">
                   <h2 className="text-base font-bold text-slate-900">
                     Add New Faculty / Staff
@@ -2417,7 +2393,7 @@ export default function AdminDashboardClient({
                   <button
                     type="submit"
                     disabled={creatingTeacher}
-                    className="cursor-pointer rounded-xl bg-[#0F172A] px-6 py-3 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                    className="min-h-[44px] cursor-pointer rounded-xl bg-[#0F172A] px-6 py-3 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
                   >
                     {creatingTeacher
                       ? "Creating Faculty Account..."
@@ -2426,12 +2402,12 @@ export default function AdminDashboardClient({
                 </form>
               </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-white p-6">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
                 <h2 className="mb-4 text-base font-bold text-slate-900">
                   All Faculty / Staff ({teachers.length})
                 </h2>
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full text-left text-sm">
+                  <table className="w-full min-w-[680px] text-left text-sm">
                     <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
                       <tr>
                         <th className="px-4 py-3">Staff Name</th>
@@ -2512,12 +2488,11 @@ export default function AdminDashboardClient({
           )}
 
           {/* =========================================================
-              TAB 5: CORRECTIONS & REQUESTS (1 ROW, 2 COLUMNS)
+              TAB 6: CORRECTIONS & REQUESTS (1 ROW, 2 COLUMNS)
           ========================================================= */}
           {section === "corrections" && (
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-              {/* LEFT COLUMN: New Student Requests from Teachers */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-6">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
                 <h2 className="text-base font-bold text-slate-900">
                   New Student Requests from Teachers ({admissionRequests.length}
                   )
@@ -2593,8 +2568,7 @@ export default function AdminDashboardClient({
                 )}
               </div>
 
-              {/* RIGHT COLUMN: Student Name Correction Tickets */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-6">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-base font-bold text-slate-900">
@@ -2710,10 +2684,10 @@ export default function AdminDashboardClient({
           )}
 
           {/* =========================================================
-              TAB 6: SUBJECTS MANAGEMENT
+              TAB 7: SUBJECTS MANAGEMENT
           ========================================================= */}
           {section === "subjects" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <h2 className="text-base font-bold text-slate-900">
                 Subjects &amp; Modules ({filteredCourses.length})
               </h2>
@@ -2842,10 +2816,10 @@ export default function AdminDashboardClient({
           )}
 
           {/* =========================================================
-              TAB 7: STUDY MATERIALS & UPLOADS
+              TAB 8: STUDY MATERIALS & UPLOADS
           ========================================================= */}
           {section === "materials" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
@@ -2922,7 +2896,7 @@ export default function AdminDashboardClient({
                 <button
                   type="submit"
                   disabled={savingMaterial || !selectedCourseId}
-                  className="cursor-pointer rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                  className="min-h-[44px] cursor-pointer rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
                 >
                   {savingMaterial
                     ? "Saving..."
@@ -2976,7 +2950,7 @@ export default function AdminDashboardClient({
         </main>
 
         {/* Fixed Footer */}
-        <footer className="flex h-12 shrink-0 items-center justify-center gap-2.5 border-t border-slate-200 bg-white px-6 text-xs font-medium text-slate-600">
+        <footer className="flex h-12 shrink-0 items-center justify-center gap-2.5 border-t border-slate-200 bg-white px-4 text-xs font-medium text-slate-600">
           <span>Designed and developed by</span>
           <a
             href={COMPANY_SITE_URL}
@@ -2993,10 +2967,18 @@ export default function AdminDashboardClient({
         </footer>
       </div>
 
-      {/* EDIT STUDENT MODAL (Full Admin Editing + Batch Migration & Repeater Status) */}
+      {/* INTERACTIVE STUDENT PROFILE & GAMIFICATION MODAL */}
+      <StudentProfileModal
+        studentId={profileStudentId}
+        viewerRole="admin"
+        onClose={() => setProfileStudentId(null)}
+        onXpUpdated={() => router.refresh()}
+      />
+
+      {/* EDIT STUDENT MODAL */}
       {editingStudent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">

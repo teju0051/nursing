@@ -20,6 +20,7 @@ async function TeacherContent() {
     { data: lessons },
     { data: students },
     { data: myRequests },
+    { data: timetable },
   ] = await Promise.all([
     supabase.from("profiles").select("role, email").eq("id", user.id).single(),
     supabase
@@ -47,6 +48,11 @@ async function TeacherContent() {
       .select("*")
       .eq("requested_by_user_id", user.id)
       .order("created_at", { ascending: false }),
+    supabase
+      .from("timetable_entries")
+      .select("*")
+      .order("lecture_date", { ascending: true })
+      .order("start_time", { ascending: true }),
   ]);
 
   if (profile?.role !== "teacher" && profile?.role !== "admin") {
@@ -70,6 +76,7 @@ async function TeacherContent() {
       initialLessons={lessons ?? []}
       initialStudents={students ?? []}
       initialRequests={myRequests ?? []}
+      initialTimetable={timetable ?? []}
     />
   );
 }

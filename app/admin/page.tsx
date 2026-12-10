@@ -30,6 +30,7 @@ async function AdminContent() {
     { data: teachers },
     { data: corrections },
     { data: admissionRequests },
+    { data: timetable },
   ] = await Promise.all([
     supabase
       .from("courses")
@@ -56,6 +57,11 @@ async function AdminContent() {
       .from("student_admission_requests")
       .select("*")
       .order("created_at", { ascending: false }),
+    supabase
+      .from("timetable_entries")
+      .select("*")
+      .order("lecture_date", { ascending: true })
+      .order("start_time", { ascending: true }),
   ]);
 
   return (
@@ -67,6 +73,7 @@ async function AdminContent() {
       initialTeachers={teachers ?? []}
       initialCorrections={corrections ?? []}
       initialAdmissionRequests={admissionRequests ?? []}
+      initialTimetable={timetable ?? []}
     />
   );
 }
@@ -76,7 +83,7 @@ export default function AdminPage() {
     <Suspense
       fallback={
         <div className="flex h-screen w-full items-center justify-center bg-white text-sm font-medium text-slate-600">
-          Loading MGM ERP &amp; Admin Portal...
+          Loading MGM Nursing Admin ERP...
         </div>
       }
     >
