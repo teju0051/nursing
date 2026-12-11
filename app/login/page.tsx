@@ -93,7 +93,7 @@ export default function LoginPage() {
     <div className="flex min-h-screen w-full flex-col overflow-x-hidden bg-white text-slate-900">
       {/* Main Split Workspace */}
       <div className="relative flex w-full flex-1 overflow-hidden">
-        {/* LEFT SIDE: Pink Geometric Backdrop + MGM Logo + Illustration */}
+        {/* LEFT SIDE: Soft Purple Geometric Backdrop + MGM Logo + Illustration */}
         <section className="relative hidden w-[46%] flex-col justify-between overflow-hidden bg-white p-10 lg:flex xl:p-14">
           <svg
             className="pointer-events-none absolute inset-0 h-full w-full"
@@ -101,9 +101,9 @@ export default function LoginPage() {
             preserveAspectRatio="none"
             aria-hidden="true"
           >
-            <polygon points="0,0 380,0 560,800 0,800" fill="#FDF2F8" />
-            <polygon points="330,0 560,0 415,290" fill="#FBCFE8" />
-            <polygon points="0,580 210,800 0,800" fill="#FCE7F3" />
+            <polygon points="0,0 380,0 560,800 0,800" fill="#F5F3FF" />
+            <polygon points="330,0 560,0 415,290" fill="#DDD6FE" />
+            <polygon points="0,580 210,800 0,800" fill="#EDE9FE" />
           </svg>
 
           {/* Top-Left Logo + MGM Nursing */}
@@ -118,7 +118,7 @@ export default function LoginPage() {
             </span>
           </div>
 
-          {/* Bottom-Left Illustration: Student + Laptop + Pink Lock Badge */}
+          {/* Bottom-Left Illustration: Student + Laptop + Purple Lock Badge */}
           <div className="relative z-10 mt-auto flex items-end justify-center pb-4">
             <svg
               viewBox="0 0 520 380"
@@ -127,7 +127,7 @@ export default function LoginPage() {
               xmlns="http://www.w3.org/2000/svg"
               aria-hidden="true"
             >
-              <ellipse cx="115" cy="346" rx="68" ry="8" fill="#F3E8FF" />
+              <ellipse cx="115" cy="346" rx="68" ry="8" fill="#EDE9FE" />
               <ellipse cx="320" cy="346" rx="145" ry="9" fill="#E2E8F0" />
 
               <rect
@@ -154,18 +154,18 @@ export default function LoginPage() {
                 width="184"
                 height="78"
                 rx="8"
-                fill="#FFF1F2"
-                stroke="#FBCFE8"
+                fill="#F4F0FF"
+                stroke="#DDD6FE"
                 strokeWidth="2"
               />
-              <circle cx="242" cy="221" r="16" fill="#F9A8D4" />
+              <circle cx="242" cy="221" r="16" fill="#C4B5FD" />
               <rect
                 x="270"
                 y="209"
                 width="96"
                 height="8"
                 rx="4"
-                fill="#F472B6"
+                fill="#8B5CF6"
               />
               <rect
                 x="270"
@@ -173,7 +173,7 @@ export default function LoginPage() {
                 width="72"
                 height="8"
                 rx="4"
-                fill="#FBCFE8"
+                fill="#DDD6FE"
               />
 
               <path
@@ -190,14 +190,14 @@ export default function LoginPage() {
                 fill="#1E293B"
               />
 
-              <circle cx="424" cy="148" r="38" fill="#EC4899" />
+              <circle cx="424" cy="148" r="38" fill="#7C3AED" />
               <circle
                 cx="424"
                 cy="148"
                 r="44"
-                stroke="#FBCFE8"
+                stroke="#DDD6FE"
                 strokeWidth="4"
-                strokeOpacity="0.65"
+                strokeOpacity="0.85"
               />
               <rect
                 x="410"
@@ -227,7 +227,7 @@ export default function LoginPage() {
               />
               <path
                 d="M98 164C102 158 132 158 136 164L144 218C144 226 136 232 126 232H106C98 232 94 224 95 216L98 164Z"
-                fill="#EC4899"
+                fill="#7C3AED"
               />
               <path
                 d="M100 170L78 194L98 210"
@@ -271,7 +271,7 @@ export default function LoginPage() {
             </div>
 
             <div className="ml-auto">
-              <span className="inline-flex items-center rounded-full border border-[#F472B6] bg-[#FDF2F8] px-4 py-1.5 text-xs font-semibold text-[#DB2777]">
+              <span className="inline-flex items-center rounded-full border border-[#C4B5FD] bg-[#F4F0FF] px-4 py-1.5 text-xs font-semibold text-[#6D28D9]">
                 Version {APP_VERSION}
               </span>
             </div>
@@ -305,7 +305,7 @@ export default function LoginPage() {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="username@mgmccsitcoc.com"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#EC4899] focus:ring-2 focus:ring-[#EC4899]/20 disabled:bg-slate-50"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/20 disabled:bg-slate-50"
                 />
               </div>
 
@@ -326,7 +326,7 @@ export default function LoginPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter your password"
-                    className="w-full rounded-lg border border-slate-300 bg-white py-3 pr-11 pl-4 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#EC4899] focus:ring-2 focus:ring-[#EC4899]/20 disabled:bg-slate-50"
+                    className="w-full rounded-lg border border-slate-300 bg-white py-3 pr-11 pl-4 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/20 disabled:bg-slate-50"
                   />
                   <button
                     type="button"
@@ -334,7 +334,7 @@ export default function LoginPage() {
                     aria-label={
                       showPassword ? "Hide password" : "Show password"
                     }
-                    className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer p-1 text-slate-400 transition hover:text-[#DB2777]"
+                    className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer p-1 text-slate-400 transition hover:text-[#6D28D9]"
                   >
                     {showPassword ? (
                       <svg
@@ -379,7 +379,7 @@ export default function LoginPage() {
                     checked={rememberMe}
                     disabled={loading}
                     onChange={(e) => setRememberMe(e.target.checked)}
-                    className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-[#EC4899]"
+                    className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-[#7C3AED]"
                   />
                   <span>Remember me</span>
                 </label>
@@ -398,7 +398,7 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#EC4899] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#DB2777] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70"
+                className="flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#7C3AED] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#6D28D9] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70"
               >
                 {loading ? (
                   <>
