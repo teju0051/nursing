@@ -7,7 +7,17 @@ import NursingLoader from "@/components/NursingLoader";
 import AppSidebar, { type SidebarNavItem } from "@/components/AppSidebar";
 import TimetableModule from "@/components/TimetableModule";
 import StudentProfileModal from "@/components/StudentProfileModal";
+import SessionGuard from "@/components/SessionGuard";
+import GlobalSearchBar from "@/components/GlobalSearchBar";
+import StaffProfileModal from "@/components/StaffProfileModal";
+import AccountSettingsPanel from "@/components/AccountSettingsPanel";
+import { recordLogoutSessionAction } from "@/app/actions/security";
 import { getLeagueProgress } from "@/lib/gamification";
+import {
+  fullPermissionMap,
+  type EffectivePermissionMap,
+} from "@/lib/rbac-config";
+import type { UserSessionRecord } from "@/components/SessionsModule";
 import type { TimetableEntry } from "@/app/actions/timetable";
 
 const COMPANY_LOGO_URL =
@@ -68,7 +78,8 @@ type TeacherSection =
   | "all_students"
   | "subjects"
   | "materials"
-  | "request_student";
+  | "request_student"
+  | "settings";
 
 const NURSING_PROGRAMS = [
   "B.Sc. Nursing",
@@ -231,15 +242,36 @@ function TeacherNavIcon({ id }: { id: TeacherSection }) {
           <line x1="23" y1="11" x2="17" y2="11" />
         </svg>
       );
+    case "settings":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      );
   }
 }
 
 export default function TeacherDashboardClient({
   isAdminPreview,
   authUserId,
+  teacherRecordId = null,
+  teacherCode = "FAC-001",
+  teacherAvatarUrl = "",
+  teacherPhone = "",
   teacherEmail,
   teacherName = "MGM Faculty",
   teacherMeta = "Faculty Portal",
+  permissions,
+  mySessions = [],
   initialCourses,
   initialLessons,
   initialStudents = [],
@@ -248,9 +280,15 @@ export default function TeacherDashboardClient({
 }: {
   isAdminPreview: boolean;
   authUserId: string;
+  teacherRecordId?: string | null;
+  teacherCode?: string;
+  teacherAvatarUrl?: string;
+  teacherPhone?: string;
   teacherEmail: string;
   teacherName?: string;
   teacherMeta?: string;
+  permissions?: EffectivePermissionMap;
+  mySessions?: UserSessionRecord[];
   initialCourses: Course[];
   initialLessons: Lesson[];
   initialStudents?: StudentRecord[];
@@ -259,12 +297,14 @@ export default function TeacherDashboardClient({
 }) {
   const router = useRouter();
   const supabase = createClient();
+  const effectivePerms = permissions ?? fullPermissionMap();
 
   const [section, setSection] = useState<TeacherSection>("dashboard");
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileStudentId, setProfileStudentId] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+  const [selfProfileOpen, setSelfProfileOpen] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useState(teacherAvatarUrl);
 
   const [courses, setCourses] = useState<Course[]>(initialCourses);
   const [lessons, setLessons] = useState<Lesson[]>(initialLessons);
@@ -314,6 +354,7 @@ export default function TeacherDashboardClient({
   }
 
   async function handleLogout() {
+    await recordLogoutSessionAction();
     await supabase.auth.signOut();
     router.push("/login");
     router.refresh();
@@ -434,7 +475,7 @@ export default function TeacherDashboardClient({
   }, [students]);
 
   const filteredStudents = useMemo(() => {
-    const q = (studentQuery || search).trim().toLowerCase();
+    const q = studentQuery.trim().toLowerCase();
     return students.filter((st) => {
       if (filterClass !== "All" && st.course_program !== filterClass)
         return false;
@@ -447,7 +488,7 @@ export default function TeacherDashboardClient({
         st.assigned_email.toLowerCase().includes(q)
       );
     });
-  }, [students, filterClass, filterYear, filterBatch, studentQuery, search]);
+  }, [students, filterClass, filterYear, filterBatch, studentQuery]);
 
   const activeSubject = courses.find((c) => c.id === selectedCourseId) || null;
   const activeMaterials = lessons.filter(
@@ -469,12 +510,16 @@ export default function TeacherDashboardClient({
       icon: <TeacherNavIcon id="timetable" />,
       count: initialTimetable.length,
     },
-    {
-      id: "all_students",
-      label: "All Students",
-      icon: <TeacherNavIcon id="all_students" />,
-      count: students.length,
-    },
+    ...(effectivePerms.students.can_view
+      ? [
+          {
+            id: "all_students",
+            label: "All Students",
+            icon: <TeacherNavIcon id="all_students" />,
+            count: students.length,
+          },
+        ]
+      : []),
     {
       id: "subjects",
       label: "Subjects",
@@ -491,6 +536,11 @@ export default function TeacherDashboardClient({
       id: "request_student",
       label: "Add New Student",
       icon: <TeacherNavIcon id="request_student" />,
+    },
+    {
+      id: "settings",
+      label: "Settings",
+      icon: <TeacherNavIcon id="settings" />,
     },
   ];
 
@@ -542,6 +592,7 @@ export default function TeacherDashboardClient({
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#F8FAFC] text-slate-900">
       <NursingLoader portalLabel="MGM Nursing Faculty Portal" />
+      <SessionGuard />
 
       <AppSidebar
         items={sidebarItems}
@@ -566,12 +617,16 @@ export default function TeacherDashboardClient({
             >
               ☰
             </button>
-            <input
-              type="search"
-              placeholder="Search students or subjects..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full max-w-md rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm outline-none focus:border-[#7C3AED]"
+
+            <GlobalSearchBar
+              placeholder="Search students, subjects, timetable, exams..."
+              onSelectResult={(item) => {
+                if (item.openModal === "student" && item.recordId) {
+                  setProfileStudentId(item.recordId);
+                } else {
+                  setSection(item.targetSection as TeacherSection);
+                }
+              }}
             />
           </div>
 
@@ -591,11 +646,23 @@ export default function TeacherDashboardClient({
               + Request Student
             </button>
 
-            <div className="hidden items-center gap-2.5 border-l border-slate-200 pl-3 sm:flex">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0F172A] text-xs font-bold text-white">
-                {initials}
+            <button
+              type="button"
+              onClick={() => setSelfProfileOpen(true)}
+              className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent py-1 pr-2 pl-2 text-left transition hover:border-slate-200 hover:bg-slate-50 sm:border-l sm:border-slate-200 sm:pl-3"
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#0F172A] text-xs font-bold text-white">
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt={teacherName}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  initials
+                )}
               </div>
-              <div className="text-left">
+              <div className="hidden text-left sm:block">
                 <p className="text-xs font-bold text-slate-900">
                   {teacherName}
                 </p>
@@ -603,7 +670,7 @@ export default function TeacherDashboardClient({
                   {teacherMeta}
                 </p>
               </div>
-            </div>
+            </button>
           </div>
         </header>
 
@@ -869,7 +936,7 @@ export default function TeacherDashboardClient({
                       placeholder="Student Full Name *"
                       value={reqName}
                       onChange={(e) => setReqName(e.target.value)}
-                      className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
                     />
                     <input
                       type="tel"
@@ -877,7 +944,7 @@ export default function TeacherDashboardClient({
                       placeholder="Phone Number *"
                       value={reqPhone}
                       onChange={(e) => setReqPhone(e.target.value)}
-                      className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
                     />
                   </div>
                   <input
@@ -886,7 +953,7 @@ export default function TeacherDashboardClient({
                     placeholder="Personal Email *"
                     value={reqEmail}
                     onChange={(e) => setReqEmail(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
                   />
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <select
@@ -928,7 +995,7 @@ export default function TeacherDashboardClient({
                     value={reqNotes}
                     onChange={(e) => setReqNotes(e.target.value)}
                     placeholder="Notes for Admin (Optional)"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm"
                   />
                   <button
                     type="submit"
@@ -974,48 +1041,50 @@ export default function TeacherDashboardClient({
               <h2 className="mb-4 text-base font-bold text-slate-900">
                 Subjects ({courses.length})
               </h2>
-              <form
-                onSubmit={handleCreateSubject}
-                className="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-4"
-              >
-                <input
-                  type="text"
-                  required
-                  placeholder="New subject name..."
-                  value={subjectTitle}
-                  onChange={(e) => setSubjectTitle(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-                />
-                <select
-                  value={subjectDept}
-                  onChange={(e) => setSubjectDept(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              {effectivePerms.courses.can_create && (
+                <form
+                  onSubmit={handleCreateSubject}
+                  className="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-4"
                 >
-                  {NURSING_DEPARTMENTS.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={subjectYear}
-                  onChange={(e) => setSubjectYear(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-                >
-                  {SUBJECT_YEARS.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="submit"
-                  disabled={savingSubject}
-                  className="cursor-pointer rounded-xl bg-[#7C3AED] px-4 py-2 text-sm font-bold text-white"
-                >
-                  {savingSubject ? "Saving..." : "+ Add Subject"}
-                </button>
-              </form>
+                  <input
+                    type="text"
+                    required
+                    placeholder="New subject name..."
+                    value={subjectTitle}
+                    onChange={(e) => setSubjectTitle(e.target.value)}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
+                  <select
+                    value={subjectDept}
+                    onChange={(e) => setSubjectDept(e.target.value)}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    {NURSING_DEPARTMENTS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={subjectYear}
+                    onChange={(e) => setSubjectYear(e.target.value)}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    {SUBJECT_YEARS.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={savingSubject}
+                    className="cursor-pointer rounded-xl bg-[#7C3AED] px-4 py-2 text-sm font-bold text-white"
+                  >
+                    {savingSubject ? "Saving..." : "+ Add Subject"}
+                  </button>
+                </form>
+              )}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                 {courses.map((c) => (
                   <div
@@ -1055,60 +1124,64 @@ export default function TeacherDashboardClient({
                   ))}
                 </select>
               </div>
-              <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {MATERIAL_TYPES.map((m) => (
-                  <button
-                    key={m.value}
-                    type="button"
-                    onClick={() => setMaterialType(m.value)}
-                    className={`cursor-pointer rounded-xl border py-2.5 text-xs font-bold ${
-                      materialType === m.value
-                        ? "border-[#7C3AED] bg-[#F4F0FF] text-[#5B21B6]"
-                        : "border-slate-200 text-slate-700"
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-              <form onSubmit={handleAddMaterial} className="space-y-3">
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                  <input
-                    type="text"
-                    required
-                    disabled={!selectedCourseId}
-                    placeholder="Title..."
-                    value={materialTitle}
-                    onChange={(e) => setMaterialTitle(e.target.value)}
-                    className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                  />
-                  <input
-                    type="url"
-                    disabled={!selectedCourseId}
-                    placeholder={selectedTypeConfig.urlPlaceholder}
-                    value={materialUrl}
-                    onChange={(e) => setMaterialUrl(e.target.value)}
-                    className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-                <textarea
-                  rows={3}
-                  disabled={!selectedCourseId}
-                  placeholder="Notes or case details..."
-                  value={materialNotes}
-                  onChange={(e) => setMaterialNotes(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                />
-                <button
-                  type="submit"
-                  disabled={savingMaterial || !selectedCourseId}
-                  className="min-h-[44px] cursor-pointer rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-bold text-white"
-                >
-                  {savingMaterial
-                    ? "Saving..."
-                    : `+ Add to ${activeSubject?.title || "Subject"}`}
-                </button>
-              </form>
+              {effectivePerms.materials.can_create && (
+                <>
+                  <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {MATERIAL_TYPES.map((m) => (
+                      <button
+                        key={m.value}
+                        type="button"
+                        onClick={() => setMaterialType(m.value)}
+                        className={`cursor-pointer rounded-xl border py-2.5 text-xs font-bold ${
+                          materialType === m.value
+                            ? "border-[#7C3AED] bg-[#F4F0FF] text-[#5B21B6]"
+                            : "border-slate-200 text-slate-700"
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  <form onSubmit={handleAddMaterial} className="space-y-3">
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <input
+                        type="text"
+                        required
+                        disabled={!selectedCourseId}
+                        placeholder="Title..."
+                        value={materialTitle}
+                        onChange={(e) => setMaterialTitle(e.target.value)}
+                        className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
+                      />
+                      <input
+                        type="url"
+                        disabled={!selectedCourseId}
+                        placeholder={selectedTypeConfig.urlPlaceholder}
+                        value={materialUrl}
+                        onChange={(e) => setMaterialUrl(e.target.value)}
+                        className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+                    <textarea
+                      rows={3}
+                      disabled={!selectedCourseId}
+                      placeholder="Notes or case details..."
+                      value={materialNotes}
+                      onChange={(e) => setMaterialNotes(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingMaterial || !selectedCourseId}
+                      className="min-h-[44px] cursor-pointer rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-bold text-white"
+                    >
+                      {savingMaterial
+                        ? "Saving..."
+                        : `+ Add to ${activeSubject?.title || "Subject"}`}
+                    </button>
+                  </form>
+                </>
+              )}
               {activeSubject && (
                 <div className="mt-5 space-y-2 border-t border-slate-100 pt-4">
                   {activeMaterials.map((item, idx) => (
@@ -1122,6 +1195,23 @@ export default function TeacherDashboardClient({
                 </div>
               )}
             </div>
+          )}
+
+          {/* TAB 7: SETTINGS */}
+          {section === "settings" && (
+            <AccountSettingsPanel
+              role="teacher"
+              recordId={teacherRecordId}
+              fullName={teacherName}
+              email={teacherEmail}
+              phone={teacherPhone}
+              codeOrClass={`${teacherCode} • ${teacherMeta}`}
+              avatarUrl={avatarUrl}
+              permissions={effectivePerms}
+              mySessions={mySessions}
+              onAvatarUpdated={(url) => setAvatarUrl(url)}
+              onNotify={notify}
+            />
           )}
         </main>
 
@@ -1148,6 +1238,13 @@ export default function TeacherDashboardClient({
         viewerRole="teacher"
         onClose={() => setProfileStudentId(null)}
         onXpUpdated={() => router.refresh()}
+      />
+
+      {/* TEACHER SELF PROFILE MODAL (ZERO GAMIFICATION) */}
+      <StaffProfileModal
+        staffType={selfProfileOpen ? "teacher" : null}
+        recordOrAuthId={selfProfileOpen ? teacherRecordId || authUserId : null}
+        onClose={() => setSelfProfileOpen(false)}
       />
     </div>
   );

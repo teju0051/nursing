@@ -3,6 +3,10 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import {
+  createTrackedSessionAction,
+  logFailedLoginAction,
+} from "@/app/actions/security";
 
 const REMEMBER_KEY = "mgm_lms_remembered_username";
 const INTERNAL_EMAIL_DOMAIN = "mgmccsitcoc.com";
@@ -57,10 +61,13 @@ export default function LoginPage() {
         });
 
       if (signInError || !data.user) {
+        await logFailedLoginAction(emailForAuth);
         setError("Invalid email address or password. Please try again.");
         setLoading(false);
         return;
       }
+
+      await createTrackedSessionAction();
 
       const { data: profile } = await supabase
         .from("profiles")
@@ -68,7 +75,7 @@ export default function LoginPage() {
         .eq("id", data.user.id)
         .single();
 
-      if (profile?.role === "admin") {
+      if (profile?.role === "super_admin" || profile?.role === "admin") {
         router.push("/admin");
       } else if (profile?.role === "teacher") {
         router.push("/teacher");

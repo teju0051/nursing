@@ -10,8 +10,8 @@ const defaultUrl = process.env.VERCEL_URL
 
 export const metadata: Metadata = {
   metadataBase: new URL(defaultUrl),
-  title: "Nursing LMS",
-  description: "LMS by Zen-Tech India",
+  title: "MGM Nursing ERP & LMS",
+  description: "Academic ERP & LMS by Zen-Tech India",
 };
 
 const geistSans = Geist({
@@ -26,12 +26,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className={`${geistSans.className} antialiased`}>
+    <html lang="en" className="light" suppressHydrationWarning>
+      <body
+        className={`${geistSans.className} bg-white text-slate-900 antialiased`}
+      >
         <ThemeProvider
           attribute="class"
-          defaultTheme="system"
-          enableSystem
+          defaultTheme="light"
+          forcedTheme="light"
+          enableSystem={false}
           disableTransitionOnChange
         >
           {children}

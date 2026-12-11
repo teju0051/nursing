@@ -3,13 +3,26 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: light;
+  color-scheme: light only;
 }
 
 html,
 body {
   background-color: #ffffff;
   color: #0f172a;
+}
+
+/* Guarantee white backgrounds and readable text on all inputs, selects, and textareas */
+input:not([type="checkbox"]):not([type="radio"]),
+textarea,
+select {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #94a3b8;
 }
 
 @keyframes ecgDraw {

@@ -7,7 +7,27 @@ import NursingLoader from "@/components/NursingLoader";
 import AppSidebar, { type SidebarNavItem } from "@/components/AppSidebar";
 import TimetableModule from "@/components/TimetableModule";
 import StudentProfileModal from "@/components/StudentProfileModal";
+import SessionGuard from "@/components/SessionGuard";
+import GlobalSearchBar from "@/components/GlobalSearchBar";
+import StaffProfileModal from "@/components/StaffProfileModal";
+import SessionsModule, {
+  type UserSessionRecord,
+} from "@/components/SessionsModule";
+import RbacModule, {
+  type AdminDirectoryRow,
+  type RolePermissionRow,
+} from "@/components/RbacModule";
+import AuditLogsModule, {
+  type AuditLogRecord,
+} from "@/components/AuditLogsModule";
+import AccountSettingsPanel from "@/components/AccountSettingsPanel";
+import { recordLogoutSessionAction } from "@/app/actions/security";
 import { getLeagueProgress } from "@/lib/gamification";
+import {
+  fullPermissionMap,
+  type AppRole,
+  type EffectivePermissionMap,
+} from "@/lib/rbac-config";
 import type { TimetableEntry } from "@/app/actions/timetable";
 import {
   approveAdmissionRequestAction,
@@ -63,6 +83,7 @@ type StudentRecord = {
   batch?: string;
   academic_status?: "active" | "passed" | "repeated";
   total_xp?: number;
+  avatar_url?: string;
   is_active: boolean;
   created_at: string;
 };
@@ -78,6 +99,7 @@ type TeacherRecord = {
   department: string;
   designation: string;
   assigned_classes?: TeachingAssignment[];
+  avatar_url?: string;
   created_at: string;
 };
 
@@ -117,7 +139,11 @@ type AdminSection =
   | "faculty"
   | "corrections"
   | "subjects"
-  | "materials";
+  | "materials"
+  | "sessions"
+  | "rbac"
+  | "audit_logs"
+  | "settings";
 
 const NURSING_PROGRAMS = [
   "B.Sc. Nursing",
@@ -324,11 +350,75 @@ function NavIcon({ id }: { id: AdminSection }) {
           <line x1="9" y1="15" x2="15" y2="15" />
         </svg>
       );
+    case "sessions":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="2" y="3" width="20" height="14" rx="2" />
+          <line x1="8" y1="21" x2="16" y2="21" />
+          <line x1="12" y1="17" x2="12" y2="21" />
+        </svg>
+      );
+    case "rbac":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        </svg>
+      );
+    case "audit_logs":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+        </svg>
+      );
+    case "settings":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      );
   }
 }
 
 export default function AdminDashboardClient({
+  authUserId = "",
   adminEmail,
+  adminRole = "admin",
+  myAdminRecord = null,
+  permissions,
   initialCourses,
   initialLessons,
   initialStudents,
@@ -336,8 +426,16 @@ export default function AdminDashboardClient({
   initialCorrections = [],
   initialAdmissionRequests = [],
   initialTimetable = [],
+  initialAdmins = [],
+  initialSessions = [],
+  initialRolePermissions = [],
+  initialAuditLogs = [],
 }: {
+  authUserId?: string;
   adminEmail: string;
+  adminRole?: AppRole;
+  myAdminRecord?: AdminDirectoryRow | null;
+  permissions?: EffectivePermissionMap;
   initialCourses: Course[];
   initialLessons: Lesson[];
   initialStudents: StudentRecord[];
@@ -345,14 +443,23 @@ export default function AdminDashboardClient({
   initialCorrections?: CorrectionRequest[];
   initialAdmissionRequests?: AdmissionRequest[];
   initialTimetable?: TimetableEntry[];
+  initialAdmins?: AdminDirectoryRow[];
+  initialSessions?: UserSessionRecord[];
+  initialRolePermissions?: RolePermissionRow[];
+  initialAuditLogs?: AuditLogRecord[];
 }) {
   const router = useRouter();
   const supabase = createClient();
+  const effectivePerms = permissions ?? fullPermissionMap();
 
   const [section, setSection] = useState<AdminSection>("dashboard");
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileStudentId, setProfileStudentId] = useState<string | null>(null);
+  const [staffModal, setStaffModal] = useState<{
+    type: "admin" | "teacher";
+    id: string;
+  } | null>(null);
 
   const [search, setSearch] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
@@ -479,6 +586,7 @@ export default function AdminDashboardClient({
   }
 
   async function handleLogout() {
+    await recordLogoutSessionAction();
     await supabase.auth.signOut();
     router.push("/login");
     router.refresh();
@@ -944,7 +1052,6 @@ export default function AdminDashboardClient({
     notify("success", `"${lesson.title}" removed.`);
   }
 
-  // Dashboard Analytics & Stats Calculations
   const liveCoursesCount = courses.filter((c) => c.is_published).length;
   const liveReadinessPct =
     courses.length > 0
@@ -1066,7 +1173,6 @@ export default function AdminDashboardClient({
   const selectedTypeConfig =
     MATERIAL_TYPES.find((m) => m.value === materialType) || MATERIAL_TYPES[0];
 
-  // Desktop & Tablet: all shown in aside; Mobile drawer: top 4 + More
   const sidebarItems: SidebarNavItem[] = [
     { id: "dashboard", label: "Dashboard", icon: <NavIcon id="dashboard" /> },
     {
@@ -1075,19 +1181,35 @@ export default function AdminDashboardClient({
       icon: <NavIcon id="timetable" />,
       count: initialTimetable.length,
     },
-    {
-      id: "all_students",
-      label: "All Students",
-      icon: <NavIcon id="all_students" />,
-      count: students.length,
-    },
-    {
-      id: "faculty",
-      label: "Faculty / Staff",
-      icon: <NavIcon id="faculty" />,
-      count: teachers.length,
-    },
-    { id: "new_id", label: "New ID Creation", icon: <NavIcon id="new_id" /> },
+    ...(effectivePerms.students.can_view
+      ? [
+          {
+            id: "all_students",
+            label: "All Students",
+            icon: <NavIcon id="all_students" />,
+            count: students.length,
+          },
+        ]
+      : []),
+    ...(effectivePerms.faculty.can_view
+      ? [
+          {
+            id: "faculty",
+            label: "Faculty / Staff",
+            icon: <NavIcon id="faculty" />,
+            count: teachers.length,
+          },
+        ]
+      : []),
+    ...(effectivePerms.students.can_create
+      ? [
+          {
+            id: "new_id",
+            label: "New ID Creation",
+            icon: <NavIcon id="new_id" />,
+          },
+        ]
+      : []),
     {
       id: "corrections",
       label: "Corrections & Requests",
@@ -1095,23 +1217,80 @@ export default function AdminDashboardClient({
       count: totalPendingTickets,
       highlight: totalPendingTickets > 0,
     },
-    {
-      id: "subjects",
-      label: "Subjects",
-      icon: <NavIcon id="subjects" />,
-      count: courses.length,
-    },
-    {
-      id: "materials",
-      label: "Study Material",
-      icon: <NavIcon id="materials" />,
-      count: lessons.length,
-    },
+    ...(effectivePerms.courses.can_view
+      ? [
+          {
+            id: "subjects",
+            label: "Subjects",
+            icon: <NavIcon id="subjects" />,
+            count: courses.length,
+          },
+        ]
+      : []),
+    ...(effectivePerms.materials.can_view
+      ? [
+          {
+            id: "materials",
+            label: "Study Material",
+            icon: <NavIcon id="materials" />,
+            count: lessons.length,
+          },
+        ]
+      : []),
+    ...(effectivePerms.sessions.can_view
+      ? [
+          {
+            id: "sessions",
+            label: "Sessions & Devices",
+            icon: <NavIcon id="sessions" />,
+            count: initialSessions.filter((s) => s.status === "active").length,
+          },
+        ]
+      : []),
+    ...(effectivePerms.rbac.can_view || adminRole === "super_admin"
+      ? [
+          {
+            id: "rbac",
+            label: "Roles & RBAC",
+            icon: <NavIcon id="rbac" />,
+          },
+        ]
+      : []),
+    ...(effectivePerms.audit_logs.can_view
+      ? [
+          {
+            id: "audit_logs",
+            label: "Audit Logs",
+            icon: <NavIcon id="audit_logs" />,
+            count: initialAuditLogs.length,
+          },
+        ]
+      : []),
+    { id: "settings", label: "Settings", icon: <NavIcon id="settings" /> },
   ];
+
+  const sectionHeadings: Record<AdminSection, string> = {
+    dashboard:
+      adminRole === "super_admin"
+        ? "Welcome Back, Super Admin"
+        : "Welcome Back, Admin",
+    timetable: "Master Timetable Management",
+    new_id: "New ID Creation",
+    all_students: "All Students Directory",
+    faculty: "Faculty & Staff Management",
+    corrections: "Corrections & Admission Requests",
+    subjects: "Subjects & Curriculum",
+    materials: "Study Materials & Uploads",
+    sessions: "Session Management & Device Tracking",
+    rbac: "Role-Based Access Control & Super Admin",
+    audit_logs: "Audit Log & Activity Monitoring",
+    settings: "Account Settings & Security",
+  };
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#F8FAFC] text-slate-900">
       <NursingLoader portalLabel="MGM Nursing Admin ERP" />
+      <SessionGuard />
 
       <AppSidebar
         items={sidebarItems}
@@ -1164,44 +1343,78 @@ export default function AdminDashboardClient({
             >
               ☰
             </button>
-            <input
-              type="search"
-              placeholder="Quick search students, faculty, tickets, or subjects..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full max-w-md rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
+
+            <GlobalSearchBar
+              placeholder="Quick search students, faculty, admins, subjects, timetable..."
+              onSelectResult={(item) => {
+                if (item.openModal === "student" && item.recordId) {
+                  setProfileStudentId(item.recordId);
+                } else if (item.openModal === "teacher" && item.recordId) {
+                  setStaffModal({ type: "teacher", id: item.recordId });
+                } else if (item.openModal === "admin" && item.recordId) {
+                  setStaffModal({ type: "admin", id: item.recordId });
+                } else {
+                  setSection(item.targetSection as AdminSection);
+                }
+              }}
             />
           </div>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              onClick={() => setSection("faculty")}
-              className="hidden shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold whitespace-nowrap text-slate-800 hover:bg-slate-50 lg:inline-flex"
-            >
-              + Add Faculty
-            </button>
-            <button
-              type="button"
-              onClick={() => setSection("new_id")}
-              className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C3AED] px-3 py-2 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-[#6D28D9] sm:px-4"
-            >
-              <span>+</span>
-              <span className="hidden sm:inline">New Student ID</span>
-              <span className="sm:hidden">New ID</span>
-            </button>
+            {effectivePerms.faculty.can_create && (
+              <button
+                type="button"
+                onClick={() => setSection("faculty")}
+                className="hidden shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold whitespace-nowrap text-slate-800 hover:bg-slate-50 lg:inline-flex"
+              >
+                + Add Faculty
+              </button>
+            )}
+            {effectivePerms.students.can_create && (
+              <button
+                type="button"
+                onClick={() => setSection("new_id")}
+                className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C3AED] px-3 py-2 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-[#6D28D9] sm:px-4"
+              >
+                <span>+</span>
+                <span className="hidden sm:inline">New Student ID</span>
+                <span className="sm:hidden">New ID</span>
+              </button>
+            )}
 
-            <div className="hidden items-center gap-2.5 border-l border-slate-200 pl-3 sm:flex">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#7C3AED] text-xs font-bold text-white">
-                AD
+            <button
+              type="button"
+              onClick={() => {
+                if (myAdminRecord?.id) {
+                  setStaffModal({ type: "admin", id: myAdminRecord.id });
+                } else {
+                  setSection("settings");
+                }
+              }}
+              className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent py-1 pr-2 pl-2 text-left transition hover:border-slate-200 hover:bg-slate-50 sm:border-l sm:border-slate-200 sm:pl-3"
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#7C3AED] text-xs font-bold text-white">
+                {myAdminRecord?.avatar_url ? (
+                  <img
+                    src={myAdminRecord.avatar_url}
+                    alt={myAdminRecord.full_name}
+                    className="h-full w-full object-cover"
+                  />
+                ) : adminRole === "super_admin" ? (
+                  "SA"
+                ) : (
+                  "AD"
+                )}
               </div>
-              <div className="text-left">
-                <p className="text-xs font-bold text-slate-900">MGM Admin</p>
+              <div className="hidden sm:block">
+                <p className="text-xs font-bold text-slate-900">
+                  {adminRole === "super_admin" ? "Super Admin" : "MGM Admin"}
+                </p>
                 <p className="max-w-[140px] truncate text-[11px] text-slate-500">
                   {adminEmail}
                 </p>
               </div>
-            </div>
+            </button>
           </div>
         </header>
 
@@ -1227,24 +1440,10 @@ export default function AdminDashboardClient({
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
-                {section === "dashboard"
-                  ? "Welcome Back, Admin"
-                  : section === "timetable"
-                    ? "Master Timetable Management"
-                    : section === "new_id"
-                      ? "New ID Creation"
-                      : section === "all_students"
-                        ? "All Students Directory"
-                        : section === "faculty"
-                          ? "Faculty & Staff Management"
-                          : section === "corrections"
-                            ? "Corrections & Admission Requests"
-                            : section === "subjects"
-                              ? "Subjects & Curriculum"
-                              : "Study Materials & Uploads"}
+                {sectionHeadings[section]}
               </h1>
               <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-                MGM Nursing ERP &amp; LMS — enterprise academic and learning
+                MGM Nursing ERP &amp; LMS — enterprise academic and security
                 administration.
               </p>
             </div>
@@ -2144,20 +2343,24 @@ export default function AdminDashboardClient({
                                   >
                                     Profile
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => openEditModal(st)}
-                                    className="cursor-pointer rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
-                                  >
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteStudent(st)}
-                                    className="cursor-pointer text-xs font-semibold text-red-600 hover:underline"
-                                  >
-                                    Remove
-                                  </button>
+                                  {effectivePerms.students.can_edit && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditModal(st)}
+                                      className="cursor-pointer rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                                    >
+                                      Edit
+                                    </button>
+                                  )}
+                                  {effectivePerms.students.can_delete && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteStudent(st)}
+                                      className="cursor-pointer text-xs font-semibold text-red-600 hover:underline"
+                                    >
+                                      Remove
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -2176,231 +2379,237 @@ export default function AdminDashboardClient({
           ========================================================= */}
           {section === "faculty" && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
-                <div className="mb-5 border-b border-slate-100 pb-4">
-                  <h2 className="text-base font-bold text-slate-900">
-                    Add New Faculty / Staff
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Assign a faculty login ID and map multiple nursing
-                    departments, years, and subjects.
-                  </p>
-                </div>
-
-                <form onSubmit={handleCreateTeacher} className="space-y-5">
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                        Staff Full Name *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g., Prof. Meera Deshmukh"
-                        value={staffFullName}
-                        onChange={(e) => handleStaffNameChange(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                        Display Name (Shown on Portal) *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g., Prof. Deshmukh"
-                        value={staffDisplayName}
-                        onChange={(e) => setStaffDisplayName(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                        Phone Number *
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        placeholder="e.g., 9876543210"
-                        value={staffPhone}
-                        onChange={(e) => setStaffPhone(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
-                      />
-                    </div>
+              {effectivePerms.faculty.can_create && (
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+                  <div className="mb-5 border-b border-slate-100 pb-4">
+                    <h2 className="text-base font-bold text-slate-900">
+                      Add New Faculty / Staff
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Assign a faculty login ID and map multiple nursing
+                      departments, years, and subjects.
+                    </p>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                        Personal Email *
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        placeholder="faculty@gmail.com"
-                        value={staffPersonalEmail}
-                        onChange={(e) => setStaffPersonalEmail(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                        Assigned Email ID *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="faculty@mgmccsitcoc.com"
-                        value={staffAssignedEmail}
-                        onChange={(e) => {
-                          setStaffEmailEdited(true);
-                          setStaffAssignedEmail(e.target.value);
-                        }}
-                        className="w-full rounded-xl border border-purple-300 bg-[#F4F0FF] px-3.5 py-2.5 text-sm font-semibold text-[#5B21B6] outline-none focus:border-[#7C3AED]"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                        Login Password *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        minLength={6}
-                        value={staffPassword}
-                        onChange={(e) => setStaffPassword(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                        Designation
-                      </label>
-                      <input
-                        type="text"
-                        value={staffDesignation}
-                        onChange={(e) => setStaffDesignation(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <form onSubmit={handleCreateTeacher} className="space-y-5">
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                       <div>
-                        <p className="text-xs font-bold text-slate-900">
-                          Assigned Nursing Classes, Years &amp; Subjects
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          Add multiple rows if this faculty teaches across
-                          different programs (e.g., B.Sc. Nursing + GNM
-                          Nursing).
-                        </p>
+                        <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                          Staff Full Name *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g., Prof. Meera Deshmukh"
+                          value={staffFullName}
+                          onChange={(e) =>
+                            handleStaffNameChange(e.target.value)
+                          }
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                        />
                       </div>
-                      <button
-                        type="button"
-                        onClick={addAssignmentRow}
-                        className="cursor-pointer rounded-lg bg-[#7C3AED] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#6D28D9]"
-                      >
-                        + Add Another Class / Dept
-                      </button>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                          Display Name (Shown on Portal) *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g., Prof. Deshmukh"
+                          value={staffDisplayName}
+                          onChange={(e) => setStaffDisplayName(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                          Phone Number *
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          placeholder="e.g., 9876543210"
+                          value={staffPhone}
+                          onChange={(e) => setStaffPhone(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                        />
+                      </div>
                     </div>
 
-                    <div className="space-y-3">
-                      {assignments.map((row, idx) => (
-                        <div
-                          key={idx}
-                          className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 md:grid-cols-12"
-                        >
-                          <div className="md:col-span-3">
-                            <label className="mb-1 block text-[11px] font-bold text-slate-500">
-                              Course / Department
-                            </label>
-                            <select
-                              value={row.department}
-                              onChange={(e) =>
-                                updateAssignmentDept(idx, e.target.value)
-                              }
-                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900"
-                            >
-                              {NURSING_DEPARTMENTS.map((d) => (
-                                <option key={d} value={d}>
-                                  {d}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                          Personal Email *
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          placeholder="faculty@gmail.com"
+                          value={staffPersonalEmail}
+                          onChange={(e) =>
+                            setStaffPersonalEmail(e.target.value)
+                          }
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                          Assigned Email ID *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="faculty@mgmccsitcoc.com"
+                          value={staffAssignedEmail}
+                          onChange={(e) => {
+                            setStaffEmailEdited(true);
+                            setStaffAssignedEmail(e.target.value);
+                          }}
+                          className="w-full rounded-xl border border-purple-300 bg-[#F4F0FF] px-3.5 py-2.5 text-sm font-semibold text-[#5B21B6] outline-none focus:border-[#7C3AED]"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                          Login Password *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          minLength={6}
+                          value={staffPassword}
+                          onChange={(e) => setStaffPassword(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                          Designation
+                        </label>
+                        <input
+                          type="text"
+                          value={staffDesignation}
+                          onChange={(e) => setStaffDesignation(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                        />
+                      </div>
+                    </div>
 
-                          <div className="md:col-span-4">
-                            <label className="mb-1 block text-[11px] font-bold text-slate-500">
-                              Years Taught (Select Multiple)
-                            </label>
-                            <div className="flex flex-wrap gap-1.5">
-                              {ACADEMIC_YEARS.map((yr) => {
-                                const selected = row.years.includes(yr);
-                                return (
-                                  <button
-                                    key={yr}
-                                    type="button"
-                                    onClick={() =>
-                                      toggleAssignmentYear(idx, yr)
-                                    }
-                                    className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
-                                      selected
-                                        ? "bg-[#7C3AED] text-white"
-                                        : "border border-slate-200 bg-slate-50 text-slate-600"
-                                    }`}
-                                  >
-                                    {yr}
-                                  </button>
-                                );
-                              })}
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold text-slate-900">
+                            Assigned Nursing Classes, Years &amp; Subjects
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Add multiple rows if this faculty teaches across
+                            different programs (e.g., B.Sc. Nursing + GNM
+                            Nursing).
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={addAssignmentRow}
+                          className="cursor-pointer rounded-lg bg-[#7C3AED] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#6D28D9]"
+                        >
+                          + Add Another Class / Dept
+                        </button>
+                      </div>
+
+                      <div className="space-y-3">
+                        {assignments.map((row, idx) => (
+                          <div
+                            key={idx}
+                            className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 md:grid-cols-12"
+                          >
+                            <div className="md:col-span-3">
+                              <label className="mb-1 block text-[11px] font-bold text-slate-500">
+                                Course / Department
+                              </label>
+                              <select
+                                value={row.department}
+                                onChange={(e) =>
+                                  updateAssignmentDept(idx, e.target.value)
+                                }
+                                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900"
+                              >
+                                {NURSING_DEPARTMENTS.map((d) => (
+                                  <option key={d} value={d}>
+                                    {d}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="md:col-span-4">
+                              <label className="mb-1 block text-[11px] font-bold text-slate-500">
+                                Years Taught (Select Multiple)
+                              </label>
+                              <div className="flex flex-wrap gap-1.5">
+                                {ACADEMIC_YEARS.map((yr) => {
+                                  const selected = row.years.includes(yr);
+                                  return (
+                                    <button
+                                      key={yr}
+                                      type="button"
+                                      onClick={() =>
+                                        toggleAssignmentYear(idx, yr)
+                                      }
+                                      className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
+                                        selected
+                                          ? "bg-[#7C3AED] text-white"
+                                          : "border border-slate-200 bg-slate-50 text-slate-600"
+                                      }`}
+                                    >
+                                      {yr}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className="md:col-span-4">
+                              <label className="mb-1 block text-[11px] font-bold text-slate-500">
+                                Subjects (Comma separated)
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="e.g., Anatomy, Pharmacology, ICU Care"
+                                value={row.subjects}
+                                onChange={(e) =>
+                                  updateAssignmentSubjects(idx, e.target.value)
+                                }
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#7C3AED]"
+                              />
+                            </div>
+
+                            <div className="flex justify-end md:col-span-1">
+                              {assignments.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => removeAssignmentRow(idx)}
+                                  className="cursor-pointer rounded-lg px-2 py-1 text-xs font-bold text-red-600 hover:bg-red-50"
+                                >
+                                  Remove
+                                </button>
+                              )}
                             </div>
                           </div>
-
-                          <div className="md:col-span-4">
-                            <label className="mb-1 block text-[11px] font-bold text-slate-500">
-                              Subjects (Comma separated)
-                            </label>
-                            <input
-                              type="text"
-                              placeholder="e.g., Anatomy, Pharmacology, ICU Care"
-                              value={row.subjects}
-                              onChange={(e) =>
-                                updateAssignmentSubjects(idx, e.target.value)
-                              }
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#7C3AED]"
-                            />
-                          </div>
-
-                          <div className="flex justify-end md:col-span-1">
-                            {assignments.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => removeAssignmentRow(idx)}
-                                className="cursor-pointer rounded-lg px-2 py-1 text-xs font-bold text-red-600 hover:bg-red-50"
-                              >
-                                Remove
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
+                        ))}
+                      </div>
                     </div>
-                  </div>
 
-                  <button
-                    type="submit"
-                    disabled={creatingTeacher}
-                    className="min-h-[44px] cursor-pointer rounded-xl bg-[#0F172A] px-6 py-3 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
-                  >
-                    {creatingTeacher
-                      ? "Creating Faculty Account..."
-                      : "+ Create Faculty Account"}
-                  </button>
-                </form>
-              </div>
+                    <button
+                      type="submit"
+                      disabled={creatingTeacher}
+                      className="min-h-[44px] cursor-pointer rounded-xl bg-[#0F172A] px-6 py-3 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      {creatingTeacher
+                        ? "Creating Faculty Account..."
+                        : "+ Create Faculty Account"}
+                    </button>
+                  </form>
+                </div>
+              )}
 
               <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
                 <h2 className="mb-4 text-base font-bold text-slate-900">
@@ -2433,13 +2642,21 @@ export default function AdminDashboardClient({
                         teachers.map((t) => (
                           <tr key={t.id}>
                             <td className="px-4 py-3">
-                              <p className="font-bold text-slate-900">
-                                {t.full_name}
-                              </p>
-                              <p className="text-[11px] text-slate-500">
-                                Display: {t.display_name || t.full_name} •{" "}
-                                {t.designation}
-                              </p>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setStaffModal({ type: "teacher", id: t.id })
+                                }
+                                className="cursor-pointer text-left hover:underline"
+                              >
+                                <p className="font-bold text-slate-900">
+                                  {t.full_name}
+                                </p>
+                                <p className="text-[11px] text-slate-500">
+                                  Display: {t.display_name || t.full_name} •{" "}
+                                  {t.designation}
+                                </p>
+                              </button>
                             </td>
                             <td className="px-4 py-3 font-mono text-xs font-bold text-[#6D28D9]">
                               {t.assigned_email}
@@ -2469,13 +2686,26 @@ export default function AdminDashboardClient({
                               )}
                             </td>
                             <td className="px-4 py-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteTeacher(t)}
-                                className="cursor-pointer text-xs font-semibold text-red-600 hover:underline"
-                              >
-                                Remove
-                              </button>
+                              <div className="inline-flex items-center gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setStaffModal({ type: "teacher", id: t.id })
+                                  }
+                                  className="cursor-pointer rounded-lg bg-[#F4F0FF] px-2.5 py-1 text-xs font-bold text-[#6D28D9]"
+                                >
+                                  Profile
+                                </button>
+                                {effectivePerms.faculty.can_delete && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteTeacher(t)}
+                                    className="cursor-pointer text-xs font-semibold text-red-600 hover:underline"
+                                  >
+                                    Remove
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         ))
@@ -2544,24 +2774,25 @@ export default function AdminDashboardClient({
                           )}
                         </div>
 
-                        {req.status === "pending" && (
-                          <div className="flex flex-wrap items-center gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => handleApproveAdmission(req)}
-                              className="cursor-pointer rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-                            >
-                              Verify &amp; Create Student ID
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRejectAdmission(req)}
-                              className="cursor-pointer rounded-xl border border-red-200 bg-white px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
-                            >
-                              Reject
-                            </button>
-                          </div>
-                        )}
+                        {req.status === "pending" &&
+                          effectivePerms.corrections.can_approve && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => handleApproveAdmission(req)}
+                                className="cursor-pointer rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                              >
+                                Verify &amp; Create Student ID
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRejectAdmission(req)}
+                                className="cursor-pointer rounded-xl border border-red-200 bg-white px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          )}
                       </div>
                     ))}
                   </div>
@@ -2632,7 +2863,8 @@ export default function AdminDashboardClient({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 pt-1">
-                          {req.status === "pending" ? (
+                          {req.status === "pending" &&
+                          effectivePerms.corrections.can_approve ? (
                             <>
                               {req.student_id && (
                                 <button
@@ -2663,7 +2895,8 @@ export default function AdminDashboardClient({
                                 Mark Completed
                               </button>
                             </>
-                          ) : (
+                          ) : req.status === "completed" &&
+                            effectivePerms.corrections.can_edit ? (
                             <button
                               type="button"
                               onClick={() =>
@@ -2673,7 +2906,7 @@ export default function AdminDashboardClient({
                             >
                               Reopen
                             </button>
-                          )}
+                          ) : null}
                         </div>
                       </div>
                     ))}
@@ -2695,48 +2928,50 @@ export default function AdminDashboardClient({
                 Create a subject and control whether it is visible to students.
               </p>
 
-              <form
-                onSubmit={handleCreateSubject}
-                className="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 md:grid-cols-4"
-              >
-                <input
-                  type="text"
-                  required
-                  placeholder="New subject name..."
-                  value={subjectTitle}
-                  onChange={(e) => setSubjectTitle(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
-                />
-                <select
-                  value={subjectDept}
-                  onChange={(e) => setSubjectDept(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900"
+              {effectivePerms.courses.can_create && (
+                <form
+                  onSubmit={handleCreateSubject}
+                  className="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 md:grid-cols-4"
                 >
-                  {NURSING_DEPARTMENTS.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={subjectYear}
-                  onChange={(e) => setSubjectYear(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900"
-                >
-                  {SUBJECT_YEARS.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="submit"
-                  disabled={savingSubject}
-                  className="cursor-pointer rounded-xl bg-[#7C3AED] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
-                >
-                  {savingSubject ? "Saving..." : "+ Add Subject"}
-                </button>
-              </form>
+                  <input
+                    type="text"
+                    required
+                    placeholder="New subject name..."
+                    value={subjectTitle}
+                    onChange={(e) => setSubjectTitle(e.target.value)}
+                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                  />
+                  <select
+                    value={subjectDept}
+                    onChange={(e) => setSubjectDept(e.target.value)}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900"
+                  >
+                    {NURSING_DEPARTMENTS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={subjectYear}
+                    onChange={(e) => setSubjectYear(e.target.value)}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900"
+                  >
+                    {SUBJECT_YEARS.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={savingSubject}
+                    className="cursor-pointer rounded-xl bg-[#7C3AED] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                  >
+                    {savingSubject ? "Saving..." : "+ Add Subject"}
+                  </button>
+                </form>
+              )}
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {filteredCourses.map((course) => {
@@ -2776,37 +3011,43 @@ export default function AdminDashboardClient({
                       </div>
 
                       <div className="mt-3 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleToggleVisibility(course);
-                          }}
-                          className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                        >
-                          {course.is_published ? "Hide" : "Show"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedCourseId(course.id);
-                            setSection("materials");
-                          }}
-                          className="cursor-pointer rounded-lg bg-[#7C3AED] px-2.5 py-1 text-xs font-semibold text-white"
-                        >
-                          + Add Material
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDeleteSubject(course);
-                          }}
-                          className="ml-auto cursor-pointer text-xs font-semibold text-red-600 hover:underline"
-                        >
-                          Delete
-                        </button>
+                        {effectivePerms.courses.can_edit && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleVisibility(course);
+                            }}
+                            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            {course.is_published ? "Hide" : "Show"}
+                          </button>
+                        )}
+                        {effectivePerms.materials.can_create && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedCourseId(course.id);
+                              setSection("materials");
+                            }}
+                            className="cursor-pointer rounded-lg bg-[#7C3AED] px-2.5 py-1 text-xs font-semibold text-white"
+                          >
+                            + Add Material
+                          </button>
+                        )}
+                        {effectivePerms.courses.can_delete && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteSubject(course);
+                            }}
+                            className="ml-auto cursor-pointer text-xs font-semibold text-red-600 hover:underline"
+                          >
+                            Delete
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -2848,61 +3089,65 @@ export default function AdminDashboardClient({
                 </select>
               </div>
 
-              <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                {MATERIAL_TYPES.map((item) => (
-                  <button
-                    key={item.value}
-                    type="button"
-                    onClick={() => setMaterialType(item.value)}
-                    className={`cursor-pointer rounded-xl border px-3 py-3 text-center text-xs font-bold transition ${
-                      materialType === item.value
-                        ? "border-[#7C3AED] bg-[#F4F0FF] text-[#5B21B6]"
-                        : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
+              {effectivePerms.materials.can_create && (
+                <>
+                  <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    {MATERIAL_TYPES.map((item) => (
+                      <button
+                        key={item.value}
+                        type="button"
+                        onClick={() => setMaterialType(item.value)}
+                        className={`cursor-pointer rounded-xl border px-3 py-3 text-center text-xs font-bold transition ${
+                          materialType === item.value
+                            ? "border-[#7C3AED] bg-[#F4F0FF] text-[#5B21B6]"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
 
-              <form onSubmit={handleAddMaterial} className="space-y-3">
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                  <input
-                    type="text"
-                    required
-                    disabled={!selectedCourseId}
-                    placeholder="Title for students (e.g., Vital Signs Demo)"
-                    value={materialTitle}
-                    onChange={(e) => setMaterialTitle(e.target.value)}
-                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED] disabled:bg-slate-50"
-                  />
-                  <input
-                    type="url"
-                    disabled={!selectedCourseId}
-                    placeholder={selectedTypeConfig.urlPlaceholder}
-                    value={materialUrl}
-                    onChange={(e) => setMaterialUrl(e.target.value)}
-                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED] disabled:bg-slate-50"
-                  />
-                </div>
-                <textarea
-                  rows={3}
-                  disabled={!selectedCourseId}
-                  placeholder="Instructions, clinical case scenario, or written study notes..."
-                  value={materialNotes}
-                  onChange={(e) => setMaterialNotes(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED] disabled:bg-slate-50"
-                />
-                <button
-                  type="submit"
-                  disabled={savingMaterial || !selectedCourseId}
-                  className="min-h-[44px] cursor-pointer rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {savingMaterial
-                    ? "Saving..."
-                    : `+ Add to ${activeSubject?.title || "Subject"}`}
-                </button>
-              </form>
+                  <form onSubmit={handleAddMaterial} className="space-y-3">
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <input
+                        type="text"
+                        required
+                        disabled={!selectedCourseId}
+                        placeholder="Title for students (e.g., Vital Signs Demo)"
+                        value={materialTitle}
+                        onChange={(e) => setMaterialTitle(e.target.value)}
+                        className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED] disabled:bg-slate-50"
+                      />
+                      <input
+                        type="url"
+                        disabled={!selectedCourseId}
+                        placeholder={selectedTypeConfig.urlPlaceholder}
+                        value={materialUrl}
+                        onChange={(e) => setMaterialUrl(e.target.value)}
+                        className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED] disabled:bg-slate-50"
+                      />
+                    </div>
+                    <textarea
+                      rows={3}
+                      disabled={!selectedCourseId}
+                      placeholder="Instructions, clinical case scenario, or written study notes..."
+                      value={materialNotes}
+                      onChange={(e) => setMaterialNotes(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED] disabled:bg-slate-50"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingMaterial || !selectedCourseId}
+                      className="min-h-[44px] cursor-pointer rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                    >
+                      {savingMaterial
+                        ? "Saving..."
+                        : `+ Add to ${activeSubject?.title || "Subject"}`}
+                    </button>
+                  </form>
+                </>
+              )}
 
               {activeSubject && (
                 <div className="mt-6 border-t border-slate-100 pt-5">
@@ -2932,13 +3177,15 @@ export default function AdminDashboardClient({
                               {item.content_type.replace("_", " ")}
                             </span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteMaterial(item)}
-                            className="cursor-pointer text-xs font-semibold text-red-600 hover:underline"
-                          >
-                            Remove
-                          </button>
+                          {effectivePerms.materials.can_delete && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMaterial(item)}
+                              className="cursor-pointer text-xs font-semibold text-red-600 hover:underline"
+                            >
+                              Remove
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -2946,6 +3193,81 @@ export default function AdminDashboardClient({
                 </div>
               )}
             </div>
+          )}
+
+          {/* TAB 9: SESSION MANAGEMENT & DEVICE TRACKING */}
+          {section === "sessions" && (
+            <SessionsModule
+              initialSessions={initialSessions}
+              canManage={effectivePerms.sessions.can_manage}
+              onNotify={notify}
+            />
+          )}
+
+          {/* TAB 10: RBAC MATRIX & SUPER ADMIN CONTROLS */}
+          {section === "rbac" && (
+            <RbacModule
+              currentUserRole={adminRole}
+              canManageRbac={effectivePerms.rbac.can_manage}
+              initialRolePermissions={initialRolePermissions}
+              initialAdmins={initialAdmins}
+              allUsers={[
+                ...initialAdmins
+                  .filter((a) => a.auth_user_id)
+                  .map((a) => ({
+                    authUserId: a.auth_user_id!,
+                    name: a.full_name,
+                    email: a.email,
+                    role: a.role as AppRole,
+                  })),
+                ...teachers
+                  .filter((t) => t.auth_user_id)
+                  .map((t) => ({
+                    authUserId: t.auth_user_id!,
+                    name: t.full_name,
+                    email: t.assigned_email,
+                    role: "teacher" as AppRole,
+                  })),
+                ...students
+                  .filter((s) => s.auth_user_id)
+                  .map((s) => ({
+                    authUserId: s.auth_user_id!,
+                    name: s.full_name,
+                    email: s.assigned_email,
+                    role: "student" as AppRole,
+                  })),
+              ]}
+              onOpenAdminProfile={(id) => setStaffModal({ type: "admin", id })}
+              onNotify={notify}
+            />
+          )}
+
+          {/* TAB 11: AUDIT LOGS */}
+          {section === "audit_logs" && (
+            <AuditLogsModule
+              initialLogs={initialAuditLogs}
+              activeSessionsCount={
+                initialSessions.filter((s) => s.status === "active").length
+              }
+            />
+          )}
+
+          {/* TAB 12: SETTINGS */}
+          {section === "settings" && (
+            <AccountSettingsPanel
+              role={adminRole}
+              recordId={myAdminRecord?.id ?? null}
+              fullName={myAdminRecord?.full_name || "MGM Administrator"}
+              email={adminEmail}
+              phone={myAdminRecord?.phone}
+              codeOrClass={myAdminRecord?.admin_code || "ADM-001"}
+              avatarUrl={myAdminRecord?.avatar_url}
+              permissions={effectivePerms}
+              mySessions={initialSessions.filter(
+                (s) => s.user_id === authUserId,
+              )}
+              onNotify={notify}
+            />
           )}
         </main>
 
@@ -2973,6 +3295,13 @@ export default function AdminDashboardClient({
         viewerRole="admin"
         onClose={() => setProfileStudentId(null)}
         onXpUpdated={() => router.refresh()}
+      />
+
+      {/* INTERACTIVE STAFF PROFILE MODAL (ZERO GAMIFICATION) */}
+      <StaffProfileModal
+        staffType={staffModal?.type ?? null}
+        recordOrAuthId={staffModal?.id ?? null}
+        onClose={() => setStaffModal(null)}
       />
 
       {/* EDIT STUDENT MODAL */}

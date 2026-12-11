@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEffectivePermissions, getServiceClient } from "@/lib/security";
+import type { AppRole } from "@/lib/rbac-config";
 import AdminDashboardClient from "./AdminDashboardClient";
 
 async function AdminContent() {
@@ -19,9 +21,13 @@ async function AdminContent() {
     .eq("id", user.id)
     .single();
 
-  if (profile?.role !== "admin") {
+  if (profile?.role !== "admin" && profile?.role !== "super_admin") {
     redirect(profile?.role === "teacher" ? "/teacher" : "/student");
   }
+
+  const role = profile.role as AppRole;
+  const service = getServiceClient();
+  const permissions = await getEffectivePermissions(user.id, role);
 
   const [
     { data: courses },
@@ -31,6 +37,10 @@ async function AdminContent() {
     { data: corrections },
     { data: admissionRequests },
     { data: timetable },
+    adminsRes,
+    sessionsRes,
+    rolePermsRes,
+    auditLogsRes,
   ] = await Promise.all([
     supabase
       .from("courses")
@@ -62,11 +72,42 @@ async function AdminContent() {
       .select("*")
       .order("lecture_date", { ascending: true })
       .order("start_time", { ascending: true }),
+    service
+      ? service
+          .from("admins")
+          .select("*")
+          .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] }),
+    service
+      ? service
+          .from("user_sessions")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(200)
+      : Promise.resolve({ data: [] }),
+    service
+      ? service.from("role_permissions").select("*")
+      : Promise.resolve({ data: [] }),
+    service
+      ? service
+          .from("audit_logs")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(250)
+      : Promise.resolve({ data: [] }),
   ]);
+
+  const myAdminRecord = (adminsRes.data ?? []).find(
+    (a: { auth_user_id: string | null }) => a.auth_user_id === user.id,
+  );
 
   return (
     <AdminDashboardClient
+      authUserId={user.id}
       adminEmail={profile.email}
+      adminRole={role}
+      myAdminRecord={myAdminRecord ?? null}
+      permissions={permissions}
       initialCourses={courses ?? []}
       initialLessons={lessons ?? []}
       initialStudents={students ?? []}
@@ -74,6 +115,10 @@ async function AdminContent() {
       initialCorrections={corrections ?? []}
       initialAdmissionRequests={admissionRequests ?? []}
       initialTimetable={timetable ?? []}
+      initialAdmins={adminsRes.data ?? []}
+      initialSessions={sessionsRes.data ?? []}
+      initialRolePermissions={rolePermsRes.data ?? []}
+      initialAuditLogs={auditLogsRes.data ?? []}
     />
   );
 }

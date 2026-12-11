@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEffectivePermissions, getServiceClient } from "@/lib/security";
+import type { AppRole } from "@/lib/rbac-config";
 import StudentLmsClient from "./StudentLmsClient";
 
 async function StudentContent() {
@@ -13,20 +15,19 @@ async function StudentContent() {
     redirect("/login");
   }
 
+  const service = getServiceClient();
+  const db = service ?? supabase;
+
   const [
     { data: profile },
-    { data: studentRecord },
+    byAuthRes,
     { data: courses },
     { data: lessons },
     { data: corrections },
     { data: timetable },
   ] = await Promise.all([
     supabase.from("profiles").select("role, email").eq("id", user.id).single(),
-    supabase
-      .from("students")
-      .select("*")
-      .eq("auth_user_id", user.id)
-      .maybeSingle(),
+    db.from("students").select("*").eq("auth_user_id", user.id).maybeSingle(),
     supabase
       .from("courses")
       .select("*")
@@ -49,14 +50,36 @@ async function StudentContent() {
       .order("start_time", { ascending: true }),
   ]);
 
+  let studentRecord = byAuthRes.data;
+  const lookupEmail = profile?.email || user.email;
+  if (!studentRecord && lookupEmail) {
+    const byEmailRes = await db
+      .from("students")
+      .select("*")
+      .ilike("assigned_email", lookupEmail)
+      .maybeSingle();
+    studentRecord = byEmailRes.data;
+  }
+
   let completedLessonIds: string[] = [];
   if (studentRecord?.id) {
-    const { data: prog } = await supabase
+    const { data: prog } = await db
       .from("student_lesson_progress")
       .select("lesson_id")
       .eq("student_id", studentRecord.id);
     completedLessonIds = (prog ?? []).map((p) => p.lesson_id);
   }
+
+  const role = (profile?.role || "student") as AppRole;
+  const permissions = await getEffectivePermissions(user.id, role);
+  const { data: mySessions } = service
+    ? await service
+        .from("user_sessions")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(30)
+    : { data: [] };
 
   const displayName =
     studentRecord?.display_name || studentRecord?.full_name || "MGM Student";
@@ -66,12 +89,16 @@ async function StudentContent() {
 
   return (
     <StudentLmsClient
-      isAdminPreview={profile?.role === "admin" || profile?.role === "teacher"}
+      isAdminPreview={
+        role === "admin" || role === "super_admin" || role === "teacher"
+      }
       authUserId={user.id}
       studentId={studentRecord?.id ?? null}
       studentEmail={profile?.email || user.email || ""}
       studentName={displayName}
       studentMeta={meta}
+      studentAvatarUrl={studentRecord?.avatar_url ?? ""}
+      studentPhone={studentRecord?.phone ?? ""}
       studentClassInfo={
         studentRecord
           ? {
@@ -81,6 +108,8 @@ async function StudentContent() {
             }
           : undefined
       }
+      permissions={permissions}
+      mySessions={mySessions ?? []}
       initialXp={studentRecord?.total_xp ?? 0}
       initialCompletedLessonIds={completedLessonIds}
       courses={courses ?? []}

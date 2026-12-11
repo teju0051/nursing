@@ -8,7 +8,16 @@ import AppSidebar, { type SidebarNavItem } from "@/components/AppSidebar";
 import TimetableModule from "@/components/TimetableModule";
 import GamificationCard from "@/components/GamificationCard";
 import StudentProfileModal from "@/components/StudentProfileModal";
+import SessionGuard from "@/components/SessionGuard";
+import GlobalSearchBar from "@/components/GlobalSearchBar";
+import AccountSettingsPanel from "@/components/AccountSettingsPanel";
+import { recordLogoutSessionAction } from "@/app/actions/security";
 import { completeLessonAndAwardXpAction } from "@/app/actions/gamification";
+import {
+  fullPermissionMap,
+  type EffectivePermissionMap,
+} from "@/lib/rbac-config";
+import type { UserSessionRecord } from "@/components/SessionsModule";
 import type { TimetableEntry } from "@/app/actions/timetable";
 
 const COMPANY_LOGO_URL =
@@ -209,7 +218,7 @@ function StudentNavIcon({ id }: { id: StudentNav }) {
           strokeLinejoin="round"
         >
           <circle cx="12" cy="12" r="3" />
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
         </svg>
       );
   }
@@ -222,7 +231,11 @@ export default function StudentLmsClient({
   studentEmail = "",
   studentName = "MGM Student",
   studentMeta = "Nursing LMS",
+  studentAvatarUrl = "",
+  studentPhone = "",
   studentClassInfo,
+  permissions,
+  mySessions = [],
   initialXp = 0,
   initialCompletedLessonIds = [],
   courses = [],
@@ -236,11 +249,15 @@ export default function StudentLmsClient({
   studentEmail?: string;
   studentName?: string;
   studentMeta?: string;
+  studentAvatarUrl?: string;
+  studentPhone?: string;
   studentClassInfo?: {
     courseProgram: string;
     academicYear: string;
     division: string;
   };
+  permissions?: EffectivePermissionMap;
+  mySessions?: UserSessionRecord[];
   initialXp?: number;
   initialCompletedLessonIds?: string[];
   courses: Course[];
@@ -250,12 +267,14 @@ export default function StudentLmsClient({
 }) {
   const router = useRouter();
   const supabase = createClient();
+  const effectivePerms = permissions ?? fullPermissionMap();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileOpenId, setProfileOpenId] = useState<string | null>(null);
+  const [fallbackProfileOpen, setFallbackProfileOpen] = useState(false);
   const [activeNav, setActiveNav] = useState<StudentNav>("dashboard");
-  const [search, setSearch] = useState("");
+  const [avatarUrl, setAvatarUrl] = useState(studentAvatarUrl);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [activeCourseId, setActiveCourseId] = useState<string>(
     courses[0]?.id ?? "",
@@ -272,7 +291,6 @@ export default function StudentLmsClient({
     text: string;
   } | null>(null);
 
-  // Settings: Name Correction Ticket Form
   const [myCorrections, setMyCorrections] =
     useState<CorrectionRequest[]>(initialCorrections);
   const [requestedName, setRequestedName] = useState("");
@@ -306,18 +324,10 @@ export default function StudentLmsClient({
   );
 
   const filteredCourses = useMemo(() => {
-    return courses.filter((c) => {
-      const matchesCat =
-        selectedCategory === "All" || c.category === selectedCategory;
-      const q = search.trim().toLowerCase();
-      const matchesSearch =
-        !q ||
-        c.title.toLowerCase().includes(q) ||
-        c.category.toLowerCase().includes(q) ||
-        c.description.toLowerCase().includes(q);
-      return matchesCat && matchesSearch;
-    });
-  }, [courses, selectedCategory, search]);
+    return courses.filter(
+      (c) => selectedCategory === "All" || c.category === selectedCategory,
+    );
+  }, [courses, selectedCategory]);
 
   const activeCourse =
     courses.find((c) => c.id === activeCourseId) ?? filteredCourses[0] ?? null;
@@ -329,20 +339,12 @@ export default function StudentLmsClient({
       activeNav === "case_study" ||
       activeNav === "notes"
     ) {
-      const q = search.trim().toLowerCase();
-      return lessons.filter((l) => {
-        const typeMatch = l.content_type === activeNav;
-        const searchMatch =
-          !q ||
-          l.title.toLowerCase().includes(q) ||
-          l.content_body.toLowerCase().includes(q);
-        return typeMatch && searchMatch;
-      });
+      return lessons.filter((l) => l.content_type === activeNav);
     }
     return activeCourse
       ? lessons.filter((l) => l.course_id === activeCourse.id)
       : [];
-  }, [lessons, activeNav, activeCourse, search]);
+  }, [lessons, activeNav, activeCourse]);
 
   const activeLesson =
     displayedLessons.find((l) => l.id === activeLessonId) ??
@@ -421,6 +423,7 @@ export default function StudentLmsClient({
   }
 
   async function handleLogout() {
+    await recordLogoutSessionAction();
     await supabase.auth.signOut();
     router.push("/login");
     router.refresh();
@@ -463,7 +466,6 @@ export default function StudentLmsClient({
   const embed = activeLesson ? getEmbedUrl(activeLesson.resource_url) : null;
   const initials = (studentName || "MS").slice(0, 2).toUpperCase();
 
-  // Desktop & Tablet: all shown in aside; Mobile drawer: top 4 + More
   const sidebarItems: SidebarNavItem[] = [
     {
       id: "dashboard",
@@ -513,9 +515,145 @@ export default function StudentLmsClient({
     },
   ];
 
+  const correctionFormBlock = (
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-7">
+        <div className="mb-5 border-b border-slate-100 pb-4">
+          <h2 className="text-base font-bold text-slate-900">
+            Request Name Correction
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Notice a spelling mistake in your name on the LMS portal? Submit a
+            ticket below and Admin will fix it.
+          </p>
+        </div>
+
+        {ticketNotice && (
+          <div
+            className={`mb-4 rounded-xl px-4 py-3 text-xs font-semibold text-white ${
+              ticketNotice.type === "success" ? "bg-emerald-600" : "bg-red-600"
+            }`}
+          >
+            {ticketNotice.text}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmitCorrection} className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                Current Display Name
+              </label>
+              <input
+                type="text"
+                disabled
+                value={studentName}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium text-slate-600"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                Assigned Email ID
+              </label>
+              <input
+                type="text"
+                disabled
+                value={studentEmail}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-xs text-slate-600"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-bold text-slate-700">
+              Correct Name You Want Displayed *
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="Enter your correct full name..."
+              value={requestedName}
+              onChange={(e) => setRequestedName(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-bold text-slate-700">
+              Issue Details / Note to Admin (Optional)
+            </label>
+            <textarea
+              rows={3}
+              placeholder="e.g., My surname is misspelled on the portal. Please fix it."
+              value={issueDetails}
+              onChange={(e) => setIssueDetails(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={submittingTicket}
+            className="min-h-[44px] cursor-pointer rounded-xl bg-[#7C3AED] px-6 py-3 text-sm font-bold text-white transition hover:bg-[#6D28D9] disabled:opacity-50"
+          >
+            {submittingTicket
+              ? "Submitting Ticket..."
+              : "Submit Correction Ticket"}
+          </button>
+        </form>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-5">
+        <h2 className="text-base font-bold text-slate-900">
+          My Correction Tickets ({myCorrections.length})
+        </h2>
+        <p className="mb-4 text-xs text-slate-500">
+          Track whether Admin has resolved your naming request.
+        </p>
+
+        {myCorrections.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+            You haven&apos;t submitted any correction tickets yet.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {myCorrections.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-xl border border-slate-200 p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900">
+                    Requested: {item.requested_name}
+                  </span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                      item.status === "completed"
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "bg-amber-100 text-amber-800"
+                    }`}
+                  >
+                    {item.status}
+                  </span>
+                </div>
+                {item.issue_details && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    {item.issue_details}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#F8FAFC] text-slate-900">
       <NursingLoader portalLabel="MGM Nursing Student LMS" />
+      <SessionGuard />
 
       <AppSidebar
         items={sidebarItems}
@@ -564,12 +702,16 @@ export default function StudentLmsClient({
             >
               ☰
             </button>
-            <input
-              type="search"
-              placeholder="Search modules, clinical cases, videos..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full max-w-md rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
+
+            <GlobalSearchBar
+              placeholder="Search modules, clinical cases, timetable, exams..."
+              onSelectResult={(item) => {
+                if (item.targetSection === "modules" && item.recordId) {
+                  openCourse(item.recordId);
+                } else {
+                  setActiveNav(item.targetSection as StudentNav);
+                }
+              }}
             />
           </div>
 
@@ -582,23 +724,28 @@ export default function StudentLmsClient({
               <span>Start Learning →</span>
             </button>
 
-            {/* Interactive Clickable Student Profile Panel */}
+            {/* ALWAYS Opens Student Profile Modal (Never Settings) */}
             <button
               type="button"
               onClick={() => {
                 if (studentId) {
                   setProfileOpenId(studentId);
                 } else {
-                  notify(
-                    "error",
-                    "Detailed profile popup is available for assigned student accounts.",
-                  );
+                  setFallbackProfileOpen(true);
                 }
               }}
               className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-left transition hover:border-[#7C3AED] hover:bg-[#F4F0FF]/40"
             >
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-xs font-bold text-white sm:h-9 sm:w-9">
-                {initials}
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2563EB] text-xs font-bold text-white sm:h-9 sm:w-9">
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt={studentName}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  initials
+                )}
               </div>
               <div className="hidden text-left sm:block">
                 <p className="text-xs font-bold text-slate-900">
@@ -647,11 +794,11 @@ export default function StudentLmsClient({
                             ? "Clinical Case Studies"
                             : activeNav === "notes"
                               ? "Written Study Notes"
-                              : "Account Settings & Name Correction"}
+                              : "Account Settings & Security"}
               </h1>
               <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
                 {activeNav === "settings"
-                  ? "View your profile details or request a name correction from Admin."
+                  ? "Manage your photograph, password, active devices, and name correction tickets."
                   : activeNav === "timetable"
                     ? "Real-time lecture schedule and cancellation alerts for your class."
                     : "MGM Nursing LMS — track your progress, watch lectures, and study clinical cases."}
@@ -684,12 +831,8 @@ export default function StudentLmsClient({
             </div>
           </div>
 
-          {/* =========================================================
-              TAB 1: STUDENT DASHBOARD (ALL ORIGINAL CHARTS + GAMIFICATION)
-          ========================================================= */}
           {activeNav === "dashboard" && (
             <div className="space-y-6">
-              {/* Gamification XP & League Status Card */}
               <GamificationCard xp={currentXp} />
 
               <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -1125,9 +1268,6 @@ export default function StudentLmsClient({
             </div>
           )}
 
-          {/* =========================================================
-              TAB 2: REAL-TIME CLASS TIMETABLE (READ-ONLY)
-          ========================================================= */}
           {activeNav === "timetable" && (
             <TimetableModule
               role="student"
@@ -1137,149 +1277,27 @@ export default function StudentLmsClient({
             />
           )}
 
-          {/* =========================================================
-              TAB 3: SETTINGS (NAME CORRECTION TICKET + HISTORY)
-          ========================================================= */}
           {activeNav === "settings" && (
-            <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-7">
-                <div className="mb-5 border-b border-slate-100 pb-4">
-                  <h2 className="text-base font-bold text-slate-900">
-                    Request Name Correction
-                  </h2>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    Notice a spelling mistake in your name on the LMS portal?
-                    Submit a ticket below and Admin will fix it.
-                  </p>
-                </div>
-
-                {ticketNotice && (
-                  <div
-                    className={`mb-4 rounded-xl px-4 py-3 text-xs font-semibold text-white ${
-                      ticketNotice.type === "success"
-                        ? "bg-emerald-600"
-                        : "bg-red-600"
-                    }`}
-                  >
-                    {ticketNotice.text}
-                  </div>
-                )}
-
-                <form onSubmit={handleSubmitCorrection} className="space-y-4">
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                        Current Display Name
-                      </label>
-                      <input
-                        type="text"
-                        disabled
-                        value={studentName}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium text-slate-600"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                        Assigned Email ID
-                      </label>
-                      <input
-                        type="text"
-                        disabled
-                        value={studentEmail}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-xs text-slate-600"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                      Correct Name You Want Displayed *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Enter your correct full name..."
-                      value={requestedName}
-                      onChange={(e) => setRequestedName(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                      Issue Details / Note to Admin (Optional)
-                    </label>
-                    <textarea
-                      rows={3}
-                      placeholder="e.g., My surname is misspelled on the portal. Please fix it."
-                      value={issueDetails}
-                      onChange={(e) => setIssueDetails(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={submittingTicket}
-                    className="min-h-[44px] cursor-pointer rounded-xl bg-[#7C3AED] px-6 py-3 text-sm font-bold text-white transition hover:bg-[#6D28D9] disabled:opacity-50"
-                  >
-                    {submittingTicket
-                      ? "Submitting Ticket..."
-                      : "Submit Correction Ticket"}
-                  </button>
-                </form>
-              </div>
-
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-5">
-                <h2 className="text-base font-bold text-slate-900">
-                  My Correction Tickets ({myCorrections.length})
-                </h2>
-                <p className="mb-4 text-xs text-slate-500">
-                  Track whether Admin has resolved your naming request.
-                </p>
-
-                {myCorrections.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
-                    You haven&apos;t submitted any correction tickets yet.
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {myCorrections.map((item) => (
-                      <div
-                        key={item.id}
-                        className="rounded-xl border border-slate-200 p-3.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-slate-900">
-                            Requested: {item.requested_name}
-                          </span>
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                              item.status === "completed"
-                                ? "bg-emerald-100 text-emerald-700"
-                                : "bg-amber-100 text-amber-800"
-                            }`}
-                          >
-                            {item.status}
-                          </span>
-                        </div>
-                        {item.issue_details && (
-                          <p className="mt-1 text-xs text-slate-500">
-                            {item.issue_details}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
+            <AccountSettingsPanel
+              role="student"
+              recordId={studentId}
+              fullName={studentName}
+              email={studentEmail}
+              phone={studentPhone}
+              codeOrClass={
+                studentClassInfo
+                  ? `${studentClassInfo.courseProgram} • ${studentClassInfo.academicYear} (Div ${studentClassInfo.division})`
+                  : studentMeta
+              }
+              avatarUrl={avatarUrl}
+              permissions={effectivePerms}
+              mySessions={mySessions}
+              onAvatarUpdated={(url) => setAvatarUrl(url)}
+              onNotify={notify}
+              extraSection={correctionFormBlock}
+            />
           )}
 
-          {/* =========================================================
-              TAB 4: LEARNING SECTIONS (MODULES / VIDEO / PDF / CASES / NOTES)
-          ========================================================= */}
           {activeNav !== "dashboard" &&
             activeNav !== "settings" &&
             activeNav !== "timetable" && (
@@ -1464,12 +1482,89 @@ export default function StudentLmsClient({
         </footer>
       </div>
 
-      {/* INTERACTIVE STUDENT PROFILE MODAL */}
+      {/* ENROLLED STUDENT PROFILE MODAL */}
       <StudentProfileModal
         studentId={profileOpenId}
         viewerRole="student"
         onClose={() => setProfileOpenId(null)}
       />
+
+      {/* FALLBACK STUDENT PROFILE MODAL (For test/preview student accounts without a DB row) */}
+      {fallbackProfileOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          onClick={() => setFallbackProfileOpen(false)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3.5">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#2563EB] text-base font-bold text-white">
+                  {avatarUrl ? (
+                    <img
+                      src={avatarUrl}
+                      alt={studentName}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    initials
+                  )}
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">
+                    {studentName}
+                  </h2>
+                  <p className="text-xs font-medium text-slate-500">
+                    {studentMeta}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFallbackProfileOpen(false)}
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <GamificationCard xp={currentXp} />
+
+              <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs sm:grid-cols-2">
+                <div>
+                  <p className="font-semibold text-slate-400">Assigned Email</p>
+                  <p className="mt-0.5 break-all font-mono font-bold text-[#6D28D9]">
+                    {studentEmail || "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="font-semibold text-slate-400">Contact Number</p>
+                  <p className="mt-0.5 font-semibold text-slate-800">
+                    {studentPhone || "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="font-semibold text-slate-400">
+                    Completed Lessons
+                  </p>
+                  <p className="mt-0.5 font-bold text-emerald-600">
+                    {totalCompleted} / {totalLessons} ({completionPct}%)
+                  </p>
+                </div>
+                <div>
+                  <p className="font-semibold text-slate-400">Account Type</p>
+                  <p className="mt-0.5 font-semibold text-slate-800">
+                    {isAdminPreview ? "Staff Preview" : "Student Account"}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
