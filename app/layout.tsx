@@ -10,7 +10,7 @@ const defaultUrl = process.env.VERCEL_URL
 
 export const metadata: Metadata = {
   metadataBase: new URL(defaultUrl),
-  title: "MGM Nursing ERP & LMS",
+  title: "MGM Nursing ",
   description: "Academic ERP & LMS by Zen-Tech India",
 };
 
