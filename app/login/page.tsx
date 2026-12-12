@@ -10,7 +10,7 @@ import {
 
 const REMEMBER_KEY = "mgm_lms_remembered_username";
 const INTERNAL_EMAIL_DOMAIN = "mgmccsitcoc.com";
-const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "1.0.9";
+const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "2.1.11";
 
 const MGM_LOGO_URL = "https://mgmmcha.org/images/logos/mgmlogo.png";
 const COMPANY_LOGO_URL =
