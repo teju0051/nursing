@@ -21,10 +21,17 @@ import AuditLogsModule, {
   type AuditLogRecord,
 } from "@/components/AuditLogsModule";
 import AccountSettingsPanel from "@/components/AccountSettingsPanel";
-import { recordLogoutSessionAction } from "@/app/actions/security";
+import ImageUploadField from "@/components/ImageUploadField";
+import NoticeBoardModule from "@/components/NoticeBoardModule";
+import BulkStudentImportModule from "@/components/BulkStudentImportModule";
+import WhiteLabelSettingsModule from "@/components/WhiteLabelSettingsModule";
+import type { CollegeSettings, NoticeRecord } from "@/app/actions/commercial";
+import { updateProfileAvatarAction } from "@/app/actions/security";
+import { performInstantLogout } from "@/lib/logout";
 import { getLeagueProgress } from "@/lib/gamification";
 import {
   fullPermissionMap,
+  RBAC_MODULES,
   type AppRole,
   type EffectivePermissionMap,
 } from "@/lib/rbac-config";
@@ -45,8 +52,20 @@ import {
 const COMPANY_LOGO_URL =
   "https://teju0051.github.io/Assets/zentehc-remove-bg.png";
 const COMPANY_SITE_URL = "https://zen-tech.vercel.app/";
-const EMAIL_DOMAIN = "mgmccsitcoc.com";
 const CUSTOM_BATCHES_KEY = "mgm_nursing_custom_batches";
+
+const DEFAULT_COLLEGE_SETTINGS: CollegeSettings = {
+  id: "default",
+  college_name: "MGM Institute of Nursing Education",
+  short_name: "MGM Nursing",
+  tagline: "Managing Excellence in Nursing Education",
+  logo_url: "https://mgmmcha.org/images/logos/mgmlogo.png",
+  primary_color: "#7C3AED",
+  email_domain: "mgmccsitcoc.com",
+  contact_email: "admin@mgmccsitcoc.com",
+  contact_phone: "",
+  campus_address: "Kamothe, Navi Mumbai, Maharashtra",
+};
 
 type Course = {
   id: string;
@@ -133,8 +152,11 @@ type AdmissionRequest = {
 
 type AdminSection =
   | "dashboard"
+  | "profile"
+  | "notices"
   | "timetable"
   | "new_id"
+  | "bulk_import"
   | "all_students"
   | "faculty"
   | "corrections"
@@ -143,6 +165,7 @@ type AdminSection =
   | "sessions"
   | "rbac"
   | "audit_logs"
+  | "branding"
   | "settings";
 
 const NURSING_PROGRAMS = [
@@ -209,13 +232,14 @@ const MATERIAL_TYPES: {
   },
 ];
 
-function slugifyEmail(name: string): string {
+function slugifyEmail(name: string, domain: string): string {
   const clean = name
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9\s.]/g, "")
     .replace(/\s+/g, ".");
-  return clean ? `${clean}@${EMAIL_DOMAIN}` : "";
+  const cleanDomain = (domain || "mgmccsitcoc.com").replace(/^@/, "");
+  return clean ? `${clean}@${cleanDomain}` : "";
 }
 
 function NavIcon({ id }: { id: AdminSection }) {
@@ -235,6 +259,36 @@ function NavIcon({ id }: { id: AdminSection }) {
           <rect x="14" y="3" width="7" height="7" rx="1.5" />
           <rect x="14" y="14" width="7" height="7" rx="1.5" />
           <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        </svg>
+      );
+    case "profile":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+          <circle cx="12" cy="7" r="4" />
+        </svg>
+      );
+    case "notices":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
         </svg>
       );
     case "timetable":
@@ -269,6 +323,22 @@ function NavIcon({ id }: { id: AdminSection }) {
           <circle cx="8.5" cy="7" r="4" />
           <line x1="20" y1="8" x2="20" y2="14" />
           <line x1="23" y1="11" x2="17" y2="11" />
+        </svg>
+      );
+    case "bulk_import":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="17 8 12 3 7 8" />
+          <line x1="12" y1="3" x2="12" y2="15" />
         </svg>
       );
     case "all_students":
@@ -395,6 +465,20 @@ function NavIcon({ id }: { id: AdminSection }) {
           <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
         </svg>
       );
+    case "branding":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+        </svg>
+      );
     case "settings":
       return (
         <svg
@@ -419,6 +503,8 @@ export default function AdminDashboardClient({
   adminRole = "admin",
   myAdminRecord = null,
   permissions,
+  initialCollegeSettings,
+  initialNotices = [],
   initialCourses,
   initialLessons,
   initialStudents,
@@ -436,6 +522,8 @@ export default function AdminDashboardClient({
   adminRole?: AppRole;
   myAdminRecord?: AdminDirectoryRow | null;
   permissions?: EffectivePermissionMap;
+  initialCollegeSettings?: CollegeSettings;
+  initialNotices?: NoticeRecord[];
   initialCourses: Course[];
   initialLessons: Lesson[];
   initialStudents: StudentRecord[];
@@ -452,6 +540,11 @@ export default function AdminDashboardClient({
   const supabase = createClient();
   const effectivePerms = permissions ?? fullPermissionMap();
 
+  const [collegeSettings, setCollegeSettings] = useState<CollegeSettings>(
+    initialCollegeSettings ?? DEFAULT_COLLEGE_SETTINGS,
+  );
+  const activeEmailDomain = collegeSettings.email_domain || "mgmccsitcoc.com";
+
   const [section, setSection] = useState<AdminSection>("dashboard");
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -461,7 +554,12 @@ export default function AdminDashboardClient({
     id: string;
   } | null>(null);
 
-  const [search, setSearch] = useState("");
+  const [adminAvatarUrl, setAdminAvatarUrl] = useState(
+    myAdminRecord?.avatar_url || "",
+  );
+  const [showProfilePhotoUpload, setShowProfilePhotoUpload] = useState(false);
+
+  const [search] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
   const [studentBatchFilter, setStudentBatchFilter] = useState("All");
   const [studentStatusFilter, setStudentStatusFilter] = useState("All");
@@ -482,7 +580,7 @@ export default function AdminDashboardClient({
     initialCourses[0]?.id ?? "",
   );
 
-  // Saved Custom Batches (Auto-persisted in localStorage + DB)
+  // Saved Custom Batches
   const [savedCustomBatches, setSavedCustomBatches] = useState<string[]>([]);
   const [isAddingCustomBatch, setIsAddingCustomBatch] = useState(false);
   const [customBatchInput, setCustomBatchInput] = useState("");
@@ -586,16 +684,25 @@ export default function AdminDashboardClient({
   }
 
   async function handleLogout() {
-    await recordLogoutSessionAction();
-    await supabase.auth.signOut();
-    router.push("/login");
-    router.refresh();
+    await performInstantLogout();
+  }
+
+  async function handleAdminPhotoSave(url: string) {
+    setAdminAvatarUrl(url);
+    if (!myAdminRecord?.id) return;
+    const res = await updateProfileAvatarAction("admin", myAdminRecord.id, url);
+    if (res.error) {
+      notify("error", res.error);
+    } else {
+      setShowProfilePhotoUpload(false);
+      notify("success", "Profile photograph updated.");
+    }
   }
 
   function handleStudentNameChange(val: string) {
     setStudentName(val);
     if (!emailManuallyEdited) {
-      setStudentAssignedEmail(slugifyEmail(val));
+      setStudentAssignedEmail(slugifyEmail(val, activeEmailDomain));
     }
   }
 
@@ -612,7 +719,7 @@ export default function AdminDashboardClient({
 
     const finalEmail = studentAssignedEmail.includes("@")
       ? studentAssignedEmail.trim().toLowerCase()
-      : `${studentAssignedEmail.trim().toLowerCase()}@${EMAIL_DOMAIN}`;
+      : `${studentAssignedEmail.trim().toLowerCase()}@${activeEmailDomain}`;
 
     const res = await createStudentAccountAction({
       fullName: studentName,
@@ -740,7 +847,7 @@ export default function AdminDashboardClient({
   function handleStaffNameChange(val: string) {
     setStaffFullName(val);
     if (!staffEmailEdited) {
-      setStaffAssignedEmail(slugifyEmail(val));
+      setStaffAssignedEmail(slugifyEmail(val, activeEmailDomain));
     }
   }
 
@@ -787,7 +894,7 @@ export default function AdminDashboardClient({
 
     const finalEmail = staffAssignedEmail.includes("@")
       ? staffAssignedEmail.trim().toLowerCase()
-      : `${staffAssignedEmail.trim().toLowerCase()}@${EMAIL_DOMAIN}`;
+      : `${staffAssignedEmail.trim().toLowerCase()}@${activeEmailDomain}`;
 
     const res = await createTeacherAccountAction({
       fullName: staffFullName,
@@ -873,7 +980,7 @@ export default function AdminDashboardClient({
   }
 
   async function handleApproveAdmission(req: AdmissionRequest) {
-    const suggestedEmail = slugifyEmail(req.full_name);
+    const suggestedEmail = slugifyEmail(req.full_name, activeEmailDomain);
     const chosenEmail = window.prompt(
       `Confirm assigned LMS email for ${req.full_name}:`,
       suggestedEmail,
@@ -1173,8 +1280,45 @@ export default function AdminDashboardClient({
   const selectedTypeConfig =
     MATERIAL_TYPES.find((m) => m.value === materialType) || MATERIAL_TYPES[0];
 
+  // Profile Data Calculations
+  const myAdminSessions = useMemo(
+    () => initialSessions.filter((s) => s.user_id === authUserId),
+    [initialSessions, authUserId],
+  );
+  const latestAdminSession = myAdminSessions[0] ?? null;
+  const distinctDeviceTypes = useMemo(() => {
+    const set = new Set(myAdminSessions.map((s) => s.device_type));
+    return Math.max(1, set.size);
+  }, [myAdminSessions]);
+  const assignedPermissionModules = useMemo(
+    () => RBAC_MODULES.filter((m) => effectivePerms[m.id]?.can_view),
+    [effectivePerms],
+  );
+  const adminDisplayName =
+    myAdminRecord?.full_name ||
+    (adminRole === "super_admin"
+      ? `${collegeSettings.short_name} Super Admin`
+      : `${collegeSettings.short_name} Administrator`);
+  const adminInitials = adminDisplayName
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+  const adminCode = myAdminRecord?.admin_code || "ADM-001";
+  const adminCreatedDate = myAdminRecord?.created_at
+    ? new Date(myAdminRecord.created_at).toLocaleDateString("en-GB")
+    : "10/12/2026";
+
   const sidebarItems: SidebarNavItem[] = [
     { id: "dashboard", label: "Dashboard", icon: <NavIcon id="dashboard" /> },
+    { id: "profile", label: "My Profile", icon: <NavIcon id="profile" /> },
+    {
+      id: "notices",
+      label: "Notice Board",
+      icon: <NavIcon id="notices" />,
+      count: initialNotices.length,
+    },
     {
       id: "timetable",
       label: "Timetable",
@@ -1207,6 +1351,11 @@ export default function AdminDashboardClient({
             id: "new_id",
             label: "New ID Creation",
             icon: <NavIcon id="new_id" />,
+          },
+          {
+            id: "bulk_import",
+            label: "Bulk Import / Export",
+            icon: <NavIcon id="bulk_import" />,
           },
         ]
       : []),
@@ -1266,6 +1415,15 @@ export default function AdminDashboardClient({
           },
         ]
       : []),
+    ...(adminRole === "super_admin" || effectivePerms.rbac.can_manage
+      ? [
+          {
+            id: "branding",
+            label: "White-Label Branding",
+            icon: <NavIcon id="branding" />,
+          },
+        ]
+      : []),
     { id: "settings", label: "Settings", icon: <NavIcon id="settings" /> },
   ];
 
@@ -1274,8 +1432,11 @@ export default function AdminDashboardClient({
       adminRole === "super_admin"
         ? "Welcome Back, Super Admin"
         : "Welcome Back, Admin",
+    profile: "Administrator Profile",
+    notices: "Notice Board & Official Circulars",
     timetable: "Master Timetable Management",
     new_id: "New ID Creation",
+    bulk_import: "Bulk Excel Student Import & Roster Export",
     all_students: "All Students Directory",
     faculty: "Faculty & Staff Management",
     corrections: "Corrections & Admission Requests",
@@ -1284,12 +1445,13 @@ export default function AdminDashboardClient({
     sessions: "Session Management & Device Tracking",
     rbac: "Role-Based Access Control & Super Admin",
     audit_logs: "Audit Log & Activity Monitoring",
+    branding: "White-Label College Branding",
     settings: "Account Settings & Security",
   };
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#F8FAFC] text-slate-900">
-      <NursingLoader portalLabel="MGM Nursing Admin ERP" />
+      <NursingLoader portalLabel={`${collegeSettings.short_name} Admin ERP`} />
       <SessionGuard />
 
       <AppSidebar
@@ -1331,7 +1493,7 @@ export default function AdminDashboardClient({
         ]}
       />
 
-      {/* MAIN WORKSPACE: Full Width, Scrollable */}
+      {/* MAIN WORKSPACE */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -1361,6 +1523,13 @@ export default function AdminDashboardClient({
           </div>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => setSection("notices")}
+              className="hidden shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold whitespace-nowrap text-slate-800 hover:bg-slate-50 xl:inline-flex"
+            >
+              Notices ({initialNotices.length})
+            </button>
             {effectivePerms.faculty.can_create && (
               <button
                 type="button"
@@ -1382,33 +1551,30 @@ export default function AdminDashboardClient({
               </button>
             )}
 
+            {/* Opens Full Admin Profile Page */}
             <button
               type="button"
-              onClick={() => {
-                if (myAdminRecord?.id) {
-                  setStaffModal({ type: "admin", id: myAdminRecord.id });
-                } else {
-                  setSection("settings");
-                }
-              }}
-              className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent py-1 pr-2 pl-2 text-left transition hover:border-slate-200 hover:bg-slate-50 sm:border-l sm:border-slate-200 sm:pl-3"
+              onClick={() => setSection("profile")}
+              className={`flex cursor-pointer items-center gap-2.5 rounded-xl border py-1 pr-2 pl-2 text-left transition sm:pl-3 ${
+                section === "profile"
+                  ? "border-[#7C3AED] bg-[#F4F0FF]/60"
+                  : "border-transparent hover:border-slate-200 hover:bg-slate-50"
+              }`}
             >
               <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#7C3AED] text-xs font-bold text-white">
-                {myAdminRecord?.avatar_url ? (
+                {adminAvatarUrl ? (
                   <img
-                    src={myAdminRecord.avatar_url}
-                    alt={myAdminRecord.full_name}
+                    src={adminAvatarUrl}
+                    alt={adminDisplayName}
                     className="h-full w-full object-cover"
                   />
-                ) : adminRole === "super_admin" ? (
-                  "SA"
                 ) : (
-                  "AD"
+                  adminInitials
                 )}
               </div>
               <div className="hidden sm:block">
                 <p className="text-xs font-bold text-slate-900">
-                  {adminRole === "super_admin" ? "Super Admin" : "MGM Admin"}
+                  {adminRole === "super_admin" ? "Super Admin" : "Admin"}
                 </p>
                 <p className="max-w-[140px] truncate text-[11px] text-slate-500">
                   {adminEmail}
@@ -1436,31 +1602,684 @@ export default function AdminDashboardClient({
             </div>
           )}
 
-          {/* Greeting Row */}
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
-                {sectionHeadings[section]}
-              </h1>
-              <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-                MGM Nursing ERP &amp; LMS — enterprise academic and security
-                administration.
-              </p>
-            </div>
+          {section !== "profile" && (
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
+                  {sectionHeadings[section]}
+                </h1>
+                <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+                  {collegeSettings.college_name} — enterprise academic and
+                  security administration.
+                </p>
+              </div>
 
-            {section !== "dashboard" && (
-              <button
-                type="button"
-                onClick={() => setSection("dashboard")}
-                className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold whitespace-nowrap text-slate-700 hover:bg-slate-100"
-              >
-                ← Back to Dashboard
-              </button>
-            )}
-          </div>
+              {section !== "dashboard" && (
+                <button
+                  type="button"
+                  onClick={() => setSection("dashboard")}
+                  className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold whitespace-nowrap text-slate-700 hover:bg-slate-100"
+                >
+                  ← Back to Dashboard
+                </button>
+              )}
+            </div>
+          )}
 
           {/* =========================================================
-              TAB 1: DASHBOARD (ALL RESTORED ANALYTICS + INTERACTIVE PROFILES)
+              FULL-PAGE ADMIN / SUPER ADMIN PROFILE VIEW
+          ========================================================= */}
+          {section === "profile" && (
+            <div className="space-y-6">
+              {/* Hero Banner */}
+              <div className="relative overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-r from-[#EEF2FF] via-[#E0E7FF] to-[#DBEAFE] p-6 shadow-xs sm:p-8">
+                <div className="pointer-events-none absolute -top-20 right-10 h-64 w-64 rounded-full bg-[#7C3AED]/10 blur-2xl" />
+                <div className="pointer-events-none absolute right-0 bottom-0 hidden h-full w-1/3 opacity-25 lg:block">
+                  <svg
+                    viewBox="0 0 320 180"
+                    className="h-full w-full"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    <rect
+                      x="60"
+                      y="38"
+                      width="210"
+                      height="142"
+                      rx="8"
+                      fill="#1E3A8A"
+                    />
+                    <rect
+                      x="78"
+                      y="58"
+                      width="44"
+                      height="32"
+                      rx="3"
+                      fill="#BFDBFE"
+                    />
+                    <rect
+                      x="134"
+                      y="58"
+                      width="44"
+                      height="32"
+                      rx="3"
+                      fill="#BFDBFE"
+                    />
+                    <rect
+                      x="190"
+                      y="58"
+                      width="60"
+                      height="32"
+                      rx="3"
+                      fill="#BFDBFE"
+                    />
+                    <rect
+                      x="78"
+                      y="102"
+                      width="44"
+                      height="32"
+                      rx="3"
+                      fill="#93C5FD"
+                    />
+                    <rect
+                      x="134"
+                      y="102"
+                      width="44"
+                      height="32"
+                      rx="3"
+                      fill="#93C5FD"
+                    />
+                    <rect
+                      x="190"
+                      y="102"
+                      width="60"
+                      height="78"
+                      rx="3"
+                      fill="#DBEAFE"
+                    />
+                    <rect
+                      x="20"
+                      y="74"
+                      width="46"
+                      height="106"
+                      rx="4"
+                      fill="#3B82F6"
+                    />
+                  </svg>
+                </div>
+
+                <div className="relative z-10 flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
+                  <div className="flex flex-wrap items-center gap-5">
+                    <div className="relative flex flex-col items-center">
+                      <span
+                        className="mb-1 inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-xs"
+                        aria-hidden="true"
+                      >
+                        <svg
+                          className="h-3.5 w-3.5"
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                        >
+                          <path d="M3 18h18v2H3v-2zm0-2L1 6l6 4 5-6 5 6 6-4-2 10H3z" />
+                        </svg>
+                      </span>
+                      <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-4 border-white bg-gradient-to-br from-[#2563EB] to-[#7C3AED] text-2xl font-extrabold text-white shadow-md">
+                        {adminAvatarUrl ? (
+                          <img
+                            src={adminAvatarUrl}
+                            alt={adminDisplayName}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          adminInitials
+                        )}
+                      </div>
+                      <span className="-mt-3 rounded-full border-2 border-white bg-emerald-500 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-white shadow-xs">
+                        {myAdminRecord?.is_active === false
+                          ? "Inactive"
+                          : "Active"}
+                      </span>
+                    </div>
+
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+                          {adminDisplayName}
+                        </h1>
+                        <span
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#2563EB] text-white"
+                          title="Verified Administrator"
+                        >
+                          <svg
+                            className="h-3.5 w-3.5"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="3"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs font-semibold text-slate-600 sm:text-sm">
+                        {adminRole === "super_admin"
+                          ? "Super Administrator"
+                          : "Administrator"}{" "}
+                        • ID: {adminCode}
+                      </p>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-white/90 px-3 py-1 text-xs font-bold text-[#1D4ED8]">
+                          {collegeSettings.logo_url && (
+                            <img
+                              src={collegeSettings.logo_url}
+                              alt={collegeSettings.short_name}
+                              className="h-4 w-4 rounded-sm object-contain"
+                            />
+                          )}
+                          {collegeSettings.short_name}
+                        </span>
+                        <span className="text-xs font-medium text-slate-600">
+                          {collegeSettings.tagline}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setSection("dashboard")}
+                    className="cursor-pointer rounded-xl border border-slate-200 bg-white/95 px-4 py-2 text-xs font-bold text-slate-700 shadow-xs hover:bg-white"
+                  >
+                    ← Back to Dashboard
+                  </button>
+                </div>
+              </div>
+
+              {/* 4 Stat Cards */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2563EB]">
+                    <svg
+                      className="h-5 w-5"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-xl font-extrabold text-slate-900">
+                      {assignedPermissionModules.length}
+                    </p>
+                    <p className="text-xs font-medium text-slate-500">
+                      Permission Modules
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-[#7C3AED]">
+                    <svg
+                      className="h-5 w-5"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <rect x="2" y="3" width="20" height="14" rx="2" />
+                      <line x1="8" y1="21" x2="16" y2="21" />
+                      <line x1="12" y1="17" x2="12" y2="21" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-xl font-extrabold text-slate-900">
+                      {distinctDeviceTypes}
+                    </p>
+                    <p className="text-xs font-medium text-slate-500">
+                      Device Types
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                    <svg
+                      className="h-5 w-5"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <rect x="3" y="4" width="18" height="18" rx="2" />
+                      <line x1="16" y1="2" x2="16" y2="6" />
+                      <line x1="8" y1="2" x2="8" y2="6" />
+                      <line x1="3" y1="10" x2="21" y2="10" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-xl font-extrabold text-slate-900">
+                      {adminCreatedDate}
+                    </p>
+                    <p className="text-xs font-medium text-slate-500">
+                      Account Created
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                    <svg
+                      className="h-5 w-5"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-xl font-extrabold text-emerald-700">
+                      {myAdminRecord?.is_active === false
+                        ? "Inactive"
+                        : "Active"}
+                    </p>
+                    <p className="text-xs font-medium text-slate-500">
+                      Account Status
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Inner Sub-Nav Pills */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSection("profile")}
+                  className="cursor-pointer rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-bold text-white shadow-xs"
+                >
+                  Profile
+                </button>
+                {(effectivePerms.rbac.can_view ||
+                  adminRole === "super_admin") && (
+                  <button
+                    type="button"
+                    onClick={() => setSection("rbac")}
+                    className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                  >
+                    Permissions
+                  </button>
+                )}
+                {effectivePerms.audit_logs.can_view && (
+                  <button
+                    type="button"
+                    onClick={() => setSection("audit_logs")}
+                    className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                  >
+                    Activity Logs
+                  </button>
+                )}
+                {effectivePerms.sessions.can_view && (
+                  <button
+                    type="button"
+                    onClick={() => setSection("sessions")}
+                    className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                  >
+                    Security
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSection("settings")}
+                  className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                >
+                  Settings
+                </button>
+              </div>
+
+              {/* Middle Grid: Personal Info + Assigned Permissions */}
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-5">
+                  <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">
+                        Personal Information
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        Administrator details and contact information
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSection("settings")}
+                      className="cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-[#2563EB] hover:bg-blue-50"
+                    >
+                      Edit
+                    </button>
+                  </div>
+
+                  <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+                    <div className="flex flex-col items-center gap-2">
+                      <div className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-[#3B82F6] to-[#7C3AED] text-2xl font-extrabold text-white shadow-sm">
+                        {adminAvatarUrl ? (
+                          <img
+                            src={adminAvatarUrl}
+                            alt={adminDisplayName}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          adminInitials
+                        )}
+                      </div>
+                      {myAdminRecord?.id && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowProfilePhotoUpload((prev) => !prev)
+                          }
+                          className="cursor-pointer text-[11px] font-bold text-[#2563EB] hover:underline"
+                        >
+                          {showProfilePhotoUpload
+                            ? "Hide Upload"
+                            : "Change Photo"}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-2.5 text-xs">
+                      <div>
+                        <p className="text-base font-bold text-slate-900">
+                          {adminDisplayName}
+                        </p>
+                        <p className="font-semibold text-emerald-600">
+                          ● Account Active
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 border-t border-slate-100 pt-2.5">
+                        <div className="flex justify-between gap-2">
+                          <span className="font-medium text-slate-500">
+                            Administrator ID
+                          </span>
+                          <span className="font-mono font-bold text-slate-900">
+                            {adminCode}
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="font-medium text-slate-500">
+                            Email Address
+                          </span>
+                          <span className="truncate font-mono font-bold text-[#6D28D9]">
+                            {adminEmail}
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="font-medium text-slate-500">
+                            Contact Number
+                          </span>
+                          <span className="font-semibold text-slate-800">
+                            {myAdminRecord?.phone || "—"}
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="font-medium text-slate-500">
+                            Account Created
+                          </span>
+                          <span className="font-semibold text-slate-800">
+                            {adminCreatedDate}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {showProfilePhotoUpload && myAdminRecord?.id && (
+                    <div className="mt-4 border-t border-slate-100 pt-4">
+                      <ImageUploadField
+                        label="Upload New Photograph"
+                        value={adminAvatarUrl}
+                        folder="admin"
+                        onUploaded={handleAdminPhotoSave}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Assigned Permissions Card */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-7">
+                  <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">
+                        Assigned Permissions
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        Modules and access level
+                      </p>
+                    </div>
+                    {(effectivePerms.rbac.can_view ||
+                      adminRole === "super_admin") && (
+                      <button
+                        type="button"
+                        onClick={() => setSection("rbac")}
+                        className="cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-[#2563EB] hover:bg-blue-50"
+                      >
+                        Manage
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="divide-y divide-slate-100">
+                    {assignedPermissionModules.map((m) => {
+                      const p = effectivePerms[m.id];
+                      const actions = [
+                        p.can_view && "View",
+                        p.can_create && "Create",
+                        p.can_edit && "Edit",
+                        p.can_delete && "Delete",
+                        p.can_manage && "Manage",
+                        p.can_export && "Export",
+                        p.can_approve && "Approve",
+                      ].filter(Boolean) as string[];
+
+                      const level =
+                        p.can_delete && p.can_manage
+                          ? {
+                              label: "Full Access",
+                              cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
+                            }
+                          : p.can_manage || p.can_edit || p.can_create
+                            ? {
+                                label: "Manage",
+                                cls: "bg-blue-50 text-blue-700 border-blue-200",
+                              }
+                            : {
+                                label: "View Only",
+                                cls: "bg-purple-50 text-[#6D28D9] border-purple-200",
+                              };
+
+                      return (
+                        <div
+                          key={m.id}
+                          className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="font-bold text-slate-900">
+                              {m.label}
+                            </span>
+                            <span className="ml-2 text-slate-500">
+                              {actions.join(", ")}
+                            </span>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${level.cls}`}
+                          >
+                            {level.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom Grid: Last Login Info + Recent Activity */}
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">
+                  <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+                    <h2 className="text-base font-bold text-slate-900">
+                      Last Login Information
+                    </h2>
+                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                      ● Online
+                    </span>
+                  </div>
+
+                  {latestAdminSession ? (
+                    <div className="space-y-3 text-xs">
+                      <div className="flex justify-between gap-3">
+                        <span className="font-medium text-slate-500">
+                          Device
+                        </span>
+                        <span className="text-right font-bold text-slate-900">
+                          {latestAdminSession.device_type} (
+                          {latestAdminSession.browser} / {latestAdminSession.os}
+                          )
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span className="font-medium text-slate-500">
+                          IP Address
+                        </span>
+                        <span className="font-mono font-bold text-slate-900">
+                          {latestAdminSession.ip_address}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span className="font-medium text-slate-500">
+                          Session ID
+                        </span>
+                        <span className="font-mono font-bold text-[#6D28D9]">
+                          {latestAdminSession.session_id}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span className="font-medium text-slate-500">
+                          Login Time
+                        </span>
+                        <span className="font-semibold text-slate-800">
+                          {new Date(
+                            latestAdminSession.created_at,
+                          ).toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">
+                      Active current session verified.
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">
+                  <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+                    <h2 className="text-base font-bold text-slate-900">
+                      Recent Account Activity
+                    </h2>
+                    {effectivePerms.audit_logs.can_view && (
+                      <button
+                        type="button"
+                        onClick={() => setSection("audit_logs")}
+                        className="cursor-pointer rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-[#2563EB] hover:bg-blue-50"
+                      >
+                        View All →
+                      </button>
+                    )}
+                  </div>
+
+                  {myAdminSessions.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      No recent login sessions logged yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {myAdminSessions.slice(0, 4).map((s) => (
+                        <div
+                          key={s.id}
+                          className="flex items-start gap-3 text-xs"
+                        >
+                          <span
+                            className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${
+                              s.status === "active"
+                                ? "bg-emerald-500"
+                                : s.status === "terminated"
+                                  ? "bg-rose-500"
+                                  : "bg-amber-500"
+                            }`}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="font-bold text-slate-900">
+                              {s.status === "active"
+                                ? "Successful Login"
+                                : s.status === "terminated"
+                                  ? "Session Terminated"
+                                  : "User Signed Out"}
+                            </p>
+                            <p className="truncate text-[11px] text-slate-500">
+                              {s.browser} • {s.os} •{" "}
+                              {new Date(s.created_at).toLocaleString()}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* =========================================================
+              NEW COMMERCIAL TABS: NOTICES, BULK IMPORT, BRANDING
+          ========================================================= */}
+          {section === "notices" && (
+            <NoticeBoardModule
+              role={adminRole === "super_admin" ? "super_admin" : "admin"}
+              currentUserId={authUserId}
+              currentUserName={adminDisplayName}
+              initialNotices={initialNotices}
+              onNotify={notify}
+            />
+          )}
+
+          {section === "bulk_import" && (
+            <BulkStudentImportModule
+              existingStudents={students}
+              onImported={() => router.refresh()}
+              onNotify={notify}
+            />
+          )}
+
+          {section === "branding" && (
+            <WhiteLabelSettingsModule
+              initialSettings={collegeSettings}
+              onSaved={(updated) => setCollegeSettings(updated)}
+              onNotify={notify}
+            />
+          )}
+
+          {/* =========================================================
+              TAB 1: DASHBOARD
           ========================================================= */}
           {section === "dashboard" && (
             <div className="space-y-6">
@@ -1541,7 +2360,6 @@ export default function AdminDashboardClient({
                 </div>
               </section>
 
-              {/* Middle Analytics Row */}
               <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
                 <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-4">
                   <div>
@@ -1679,7 +2497,6 @@ export default function AdminDashboardClient({
                 </div>
               </section>
 
-              {/* Bottom Analytics Row */}
               <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-4">
                   <h2 className="text-base font-bold text-slate-900">
@@ -1785,7 +2602,6 @@ export default function AdminDashboardClient({
                   </div>
                 </div>
 
-                {/* Interactive Recent Students (Click opens StudentProfileModal) */}
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-4">
                   <div className="mb-4 flex items-center justify-between">
                     <div>
@@ -1918,9 +2734,6 @@ export default function AdminDashboardClient({
             </div>
           )}
 
-          {/* =========================================================
-              TAB 2: MASTER TIMETABLE MODULE
-          ========================================================= */}
           {section === "timetable" && (
             <TimetableModule
               role="admin"
@@ -1930,28 +2743,34 @@ export default function AdminDashboardClient({
             />
           )}
 
-          {/* =========================================================
-              TAB 3: NEW STUDENT ID CREATION (WITH CUSTOM BATCH AUTO-SAVE)
-          ========================================================= */}
           {section === "new_id" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    Assign New Student Account (@mgmccsitcoc.com)
+                    Assign New Student Account (@{activeEmailDomain})
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Assign login ID, nursing course, academic year, and batch
-                    (3-year or 4-year). Custom batches auto-save for future use.
+                    Assign login ID, nursing course, academic year, and batch.
+                    Custom batches auto-save for future use.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSection("all_students")}
-                  className="cursor-pointer rounded-lg bg-[#F4F0FF] px-3 py-1.5 text-xs font-bold text-[#6D28D9] hover:bg-purple-100"
-                >
-                  View All Students ({students.length}) →
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSection("bulk_import")}
+                    className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-[#7C3AED]"
+                  >
+                    Bulk Excel Upload
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSection("all_students")}
+                    className="cursor-pointer rounded-lg bg-[#F4F0FF] px-3 py-1.5 text-xs font-bold text-[#6D28D9] hover:bg-purple-100"
+                  >
+                    View All Students ({students.length}) →
+                  </button>
+                </div>
               </div>
 
               <form onSubmit={handleCreateStudent} className="space-y-4">
@@ -2005,7 +2824,7 @@ export default function AdminDashboardClient({
                     <input
                       type="text"
                       required
-                      placeholder="studentname@mgmccsitcoc.com"
+                      placeholder={`studentname@${activeEmailDomain}`}
                       value={studentAssignedEmail}
                       onChange={(e) => {
                         setEmailManuallyEdited(true);
@@ -2119,9 +2938,6 @@ export default function AdminDashboardClient({
             </div>
           )}
 
-          {/* =========================================================
-              TAB 4: ALL STUDENTS + BATCH AUTO-PROMOTION + PROFILE POPUP
-          ========================================================= */}
           {section === "all_students" && (
             <div className="space-y-6">
               <div className="rounded-2xl border border-purple-200 bg-[#F4F0FF]/50 p-4 sm:p-5">
@@ -2134,7 +2950,7 @@ export default function AdminDashboardClient({
                       Promotes all <strong>Active</strong> students in the
                       selected batch automatically. Final-year students are
                       marked <strong>Passed</strong>; students marked{" "}
-                      <strong>Repeated</strong> stay untouched for migration.
+                      <strong>Repeated</strong> stay untouched.
                     </p>
                   </div>
 
@@ -2193,6 +3009,13 @@ export default function AdminDashboardClient({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSection("bulk_import")}
+                      className="cursor-pointer rounded-xl bg-[#F4F0FF] px-3 py-2 text-xs font-bold text-[#6D28D9] hover:bg-purple-100"
+                    >
+                      Import / Export Excel
+                    </button>
                     <input
                       type="search"
                       placeholder="Search Name, Phone, Email..."
@@ -2246,7 +3069,7 @@ export default function AdminDashboardClient({
                           Universal Test Student
                         </td>
                         <td className="px-4 py-3 font-mono text-xs font-bold text-[#6D28D9]">
-                          students@mgmccsitcoc.com
+                          students@{activeEmailDomain}
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-500">—</td>
                         <td className="px-4 py-3">
@@ -2374,9 +3197,6 @@ export default function AdminDashboardClient({
             </div>
           )}
 
-          {/* =========================================================
-              TAB 5: FACULTY / STAFF (MULTI-DEPT, MULTI-YEAR, MULTI-SUBJECT)
-          ========================================================= */}
           {section === "faculty" && (
             <div className="space-y-6">
               {effectivePerms.faculty.can_create && (
@@ -2459,7 +3279,7 @@ export default function AdminDashboardClient({
                         <input
                           type="text"
                           required
-                          placeholder="faculty@mgmccsitcoc.com"
+                          placeholder={`faculty@${activeEmailDomain}`}
                           value={staffAssignedEmail}
                           onChange={(e) => {
                             setStaffEmailEdited(true);
@@ -2502,8 +3322,7 @@ export default function AdminDashboardClient({
                           </p>
                           <p className="text-[11px] text-slate-500">
                             Add multiple rows if this faculty teaches across
-                            different programs (e.g., B.Sc. Nursing + GNM
-                            Nursing).
+                            different programs.
                           </p>
                         </div>
                         <button
@@ -2717,9 +3536,6 @@ export default function AdminDashboardClient({
             </div>
           )}
 
-          {/* =========================================================
-              TAB 6: CORRECTIONS & REQUESTS (1 ROW, 2 COLUMNS)
-          ========================================================= */}
           {section === "corrections" && (
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
               <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
@@ -2916,9 +3732,6 @@ export default function AdminDashboardClient({
             </div>
           )}
 
-          {/* =========================================================
-              TAB 7: SUBJECTS MANAGEMENT
-          ========================================================= */}
           {section === "subjects" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <h2 className="text-base font-bold text-slate-900">
@@ -3056,9 +3869,6 @@ export default function AdminDashboardClient({
             </div>
           )}
 
-          {/* =========================================================
-              TAB 8: STUDY MATERIALS & UPLOADS
-          ========================================================= */}
           {section === "materials" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -3195,7 +4005,6 @@ export default function AdminDashboardClient({
             </div>
           )}
 
-          {/* TAB 9: SESSION MANAGEMENT & DEVICE TRACKING */}
           {section === "sessions" && (
             <SessionsModule
               initialSessions={initialSessions}
@@ -3204,7 +4013,6 @@ export default function AdminDashboardClient({
             />
           )}
 
-          {/* TAB 10: RBAC MATRIX & SUPER ADMIN CONTROLS */}
           {section === "rbac" && (
             <RbacModule
               currentUserRole={adminRole}
@@ -3242,7 +4050,6 @@ export default function AdminDashboardClient({
             />
           )}
 
-          {/* TAB 11: AUDIT LOGS */}
           {section === "audit_logs" && (
             <AuditLogsModule
               initialLogs={initialAuditLogs}
@@ -3252,26 +4059,23 @@ export default function AdminDashboardClient({
             />
           )}
 
-          {/* TAB 12: SETTINGS */}
           {section === "settings" && (
             <AccountSettingsPanel
               role={adminRole}
               recordId={myAdminRecord?.id ?? null}
-              fullName={myAdminRecord?.full_name || "MGM Administrator"}
+              fullName={adminDisplayName}
               email={adminEmail}
               phone={myAdminRecord?.phone}
-              codeOrClass={myAdminRecord?.admin_code || "ADM-001"}
-              avatarUrl={myAdminRecord?.avatar_url}
+              codeOrClass={adminCode}
+              avatarUrl={adminAvatarUrl}
               permissions={effectivePerms}
-              mySessions={initialSessions.filter(
-                (s) => s.user_id === authUserId,
-              )}
+              mySessions={myAdminSessions}
+              onAvatarUpdated={(url) => setAdminAvatarUrl(url)}
               onNotify={notify}
             />
           )}
         </main>
 
-        {/* Fixed Footer */}
         <footer className="flex h-12 shrink-0 items-center justify-center gap-2.5 border-t border-slate-200 bg-white px-4 text-xs font-medium text-slate-600">
           <span>Designed and developed by</span>
           <a
@@ -3289,7 +4093,6 @@ export default function AdminDashboardClient({
         </footer>
       </div>
 
-      {/* INTERACTIVE STUDENT PROFILE & GAMIFICATION MODAL */}
       <StudentProfileModal
         studentId={profileStudentId}
         viewerRole="admin"
@@ -3297,14 +4100,12 @@ export default function AdminDashboardClient({
         onXpUpdated={() => router.refresh()}
       />
 
-      {/* INTERACTIVE STAFF PROFILE MODAL (ZERO GAMIFICATION) */}
       <StaffProfileModal
         staffType={staffModal?.type ?? null}
         recordOrAuthId={staffModal?.id ?? null}
         onClose={() => setStaffModal(null)}
       />
 
-      {/* EDIT STUDENT MODAL */}
       {editingStudent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">

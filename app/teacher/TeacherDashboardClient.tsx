@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import NursingLoader from "@/components/NursingLoader";
@@ -9,9 +9,13 @@ import TimetableModule from "@/components/TimetableModule";
 import StudentProfileModal from "@/components/StudentProfileModal";
 import SessionGuard from "@/components/SessionGuard";
 import GlobalSearchBar from "@/components/GlobalSearchBar";
-import StaffProfileModal from "@/components/StaffProfileModal";
 import AccountSettingsPanel from "@/components/AccountSettingsPanel";
-import { recordLogoutSessionAction } from "@/app/actions/security";
+import ImageUploadField from "@/components/ImageUploadField";
+import NoticeBoardModule from "@/components/NoticeBoardModule";
+import NoticeMarquee from "@/components/NoticeMarquee";
+import type { NoticeRecord } from "@/app/actions/commercial";
+import { updateProfileAvatarAction } from "@/app/actions/security";
+import { performInstantLogout } from "@/lib/logout";
 import { getLeagueProgress } from "@/lib/gamification";
 import {
   fullPermissionMap,
@@ -23,6 +27,7 @@ import type { TimetableEntry } from "@/app/actions/timetable";
 const COMPANY_LOGO_URL =
   "https://teju0051.github.io/Assets/zentehc-remove-bg.png";
 const COMPANY_SITE_URL = "https://zen-tech.vercel.app/";
+const MGM_LOGO_URL = "https://mgmmcha.org/images/logos/mgmlogo.png";
 
 type Course = {
   id: string;
@@ -72,14 +77,24 @@ type AdmissionRequest = {
   created_at: string;
 };
 
+type AssignedClassItem = {
+  department: string;
+  years: string[];
+  subjects: string;
+};
+
 type TeacherSection =
   | "dashboard"
+  | "profile"
+  | "notices"
   | "timetable"
   | "all_students"
   | "subjects"
   | "materials"
   | "request_student"
   | "settings";
+
+type ProfileSubTab = "overview" | "workload" | "activity" | "settings";
 
 const NURSING_PROGRAMS = [
   "B.Sc. Nursing",
@@ -141,6 +156,14 @@ const MATERIAL_TYPES: {
   },
 ];
 
+function normalizeCompare(value?: string | null): string {
+  return (value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\./g, "")
+    .replace(/\s+/g, " ");
+}
+
 function TeacherNavIcon({ id }: { id: TeacherSection }) {
   switch (id) {
     case "dashboard":
@@ -158,6 +181,36 @@ function TeacherNavIcon({ id }: { id: TeacherSection }) {
           <rect x="14" y="3" width="7" height="7" rx="1.5" />
           <rect x="14" y="14" width="7" height="7" rx="1.5" />
           <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        </svg>
+      );
+    case "profile":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+          <circle cx="12" cy="7" r="4" />
+        </svg>
+      );
+    case "notices":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
         </svg>
       );
     case "timetable":
@@ -270,8 +323,11 @@ export default function TeacherDashboardClient({
   teacherEmail,
   teacherName = "MGM Faculty",
   teacherMeta = "Faculty Portal",
+  teacherJoinedAt = "",
+  teacherAssignedClasses = [],
   permissions,
   mySessions = [],
+  initialNotices = [],
   initialCourses,
   initialLessons,
   initialStudents = [],
@@ -287,8 +343,11 @@ export default function TeacherDashboardClient({
   teacherEmail: string;
   teacherName?: string;
   teacherMeta?: string;
+  teacherJoinedAt?: string;
+  teacherAssignedClasses?: AssignedClassItem[];
   permissions?: EffectivePermissionMap;
   mySessions?: UserSessionRecord[];
+  initialNotices?: NoticeRecord[];
   initialCourses: Course[];
   initialLessons: Lesson[];
   initialStudents?: StudentRecord[];
@@ -296,15 +355,21 @@ export default function TeacherDashboardClient({
   initialTimetable?: TimetableEntry[];
 }) {
   const router = useRouter();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const effectivePerms = permissions ?? fullPermissionMap();
 
   const [section, setSection] = useState<TeacherSection>("dashboard");
+  const [profileSubTab, setProfileSubTab] = useState<ProfileSubTab>("overview");
+  const [showPhotoUpload, setShowPhotoUpload] = useState(false);
+
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileStudentId, setProfileStudentId] = useState<string | null>(null);
-  const [selfProfileOpen, setSelfProfileOpen] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState(teacherAvatarUrl);
+
+  // Live notices state (SSR + direct client fetch + Realtime + tab focus)
+  const [liveNotices, setLiveNotices] =
+    useState<NoticeRecord[]>(initialNotices);
 
   const [courses, setCourses] = useState<Course[]>(initialCourses);
   const [lessons, setLessons] = useState<Lesson[]>(initialLessons);
@@ -353,11 +418,73 @@ export default function TeacherDashboardClient({
     setTimeout(() => setBanner(null), 4500);
   }
 
+  // Keep synced if server props refresh
+  useEffect(() => {
+    if (initialNotices.length > 0) {
+      setLiveNotices(initialNotices);
+    }
+  }, [initialNotices]);
+
+  // Direct client-side notice loader (bypasses stale caches)
+  const fetchFreshNotices = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("notices")
+      .select("*")
+      .order("is_pinned", { ascending: false })
+      .order("created_at", { ascending: false });
+
+    if (!error && data) {
+      setLiveNotices(data as NoticeRecord[]);
+    }
+  }, [supabase]);
+
+  // Fetch on mount, on tab focus, every 30s, and on Supabase Realtime changes
+  useEffect(() => {
+    fetchFreshNotices();
+
+    const handleFocus = () => {
+      fetchFreshNotices();
+    };
+    window.addEventListener("focus", handleFocus);
+
+    const intervalId = window.setInterval(fetchFreshNotices, 30000);
+
+    const channel = supabase
+      .channel("teacher-notices-live")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "notices" },
+        () => {
+          fetchFreshNotices();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+      window.clearInterval(intervalId);
+      supabase.removeChannel(channel);
+    };
+  }, [supabase, fetchFreshNotices]);
+
   async function handleLogout() {
-    await recordLogoutSessionAction();
-    await supabase.auth.signOut();
-    router.push("/login");
-    router.refresh();
+    await performInstantLogout();
+  }
+
+  async function handleInlinePhotoUpload(url: string) {
+    setAvatarUrl(url);
+    setShowPhotoUpload(false);
+    if (!teacherRecordId) return;
+    const res = await updateProfileAvatarAction(
+      "teacher",
+      teacherRecordId,
+      url,
+    );
+    if (res.error) {
+      notify("error", res.error);
+    } else {
+      notify("success", "Profile photograph updated.");
+    }
   }
 
   async function handleSubmitStudentRequest(e: React.FormEvent) {
@@ -460,6 +587,21 @@ export default function TeacherDashboardClient({
     notify("success", `"${data.title}" added!`);
   }
 
+  // Notices meant for Faculty (shown ONLY in the red/white Dashboard marquee)
+  const teacherMarqueeNotices = useMemo(() => {
+    return liveNotices.filter((n) => {
+      const audience = normalizeCompare(n.target_audience);
+      return (
+        !audience ||
+        audience === "all" ||
+        audience === "everyone" ||
+        audience === "teachers" ||
+        audience === "teacher" ||
+        audience === "faculty"
+      );
+    });
+  }, [liveNotices]);
+
   const uniqueClasses = useMemo(() => {
     const s = new Set<string>(NURSING_PROGRAMS);
     students.forEach((st) => s.add(st.course_program));
@@ -498,11 +640,57 @@ export default function TeacherDashboardClient({
     MATERIAL_TYPES.find((m) => m.value === materialType) || MATERIAL_TYPES[0];
   const initials = (teacherName || "FM").slice(0, 2).toUpperCase();
 
+  const latestSession = mySessions[0] ?? null;
+  const distinctDeviceCount = useMemo(() => {
+    const set = new Set(mySessions.map((s) => s.device_type).filter(Boolean));
+    return set.size || (latestSession ? 1 : 0);
+  }, [mySessions, latestSession]);
+
+  const formattedJoinedDate = useMemo(() => {
+    const raw =
+      teacherJoinedAt || mySessions[mySessions.length - 1]?.created_at || "";
+    if (!raw) return "Active Term";
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime())
+      ? "Active Term"
+      : d.toLocaleDateString("en-GB");
+  }, [teacherJoinedAt, mySessions]);
+
+  const workloadList = useMemo(() => {
+    if (teacherAssignedClasses.length > 0) return teacherAssignedClasses;
+    const grouped = new Map<string, { years: Set<string>; titles: string[] }>();
+    courses.slice(0, 8).forEach((c) => {
+      const entry = grouped.get(c.category) ?? {
+        years: new Set<string>(),
+        titles: [],
+      };
+      entry.years.add(c.academic_year);
+      entry.titles.push(c.title);
+      grouped.set(c.category, entry);
+    });
+    return Array.from(grouped.entries()).map(([department, info]) => ({
+      department,
+      years: Array.from(info.years),
+      subjects: info.titles.join(", "),
+    }));
+  }, [teacherAssignedClasses, courses]);
+
   const sidebarItems: SidebarNavItem[] = [
     {
       id: "dashboard",
       label: "Dashboard",
       icon: <TeacherNavIcon id="dashboard" />,
+    },
+    {
+      id: "profile",
+      label: "My Profile",
+      icon: <TeacherNavIcon id="profile" />,
+    },
+    {
+      id: "notices",
+      label: "Send Notices",
+      icon: <TeacherNavIcon id="notices" />,
+      count: liveNotices.length,
     },
     {
       id: "timetable",
@@ -597,7 +785,13 @@ export default function TeacherDashboardClient({
       <AppSidebar
         items={sidebarItems}
         activeId={section}
-        onSelect={(id) => setSection(id as TeacherSection)}
+        onSelect={(id) => {
+          setSection(id as TeacherSection);
+          if (id === "profile") setProfileSubTab("overview");
+          if (id === "dashboard" || id === "notices") {
+            fetchFreshNotices();
+          }
+        }}
         collapsed={leftCollapsed}
         onToggleCollapse={() => setLeftCollapsed((p) => !p)}
         mobileOpen={mobileMenuOpen}
@@ -630,7 +824,17 @@ export default function TeacherDashboardClient({
             />
           </div>
 
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                fetchFreshNotices();
+                setSection("notices");
+              }}
+              className="hidden cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 lg:inline-flex"
+            >
+              + Send Notice
+            </button>
             <button
               type="button"
               onClick={() => setSection("timetable")}
@@ -648,10 +852,17 @@ export default function TeacherDashboardClient({
 
             <button
               type="button"
-              onClick={() => setSelfProfileOpen(true)}
-              className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent py-1 pr-2 pl-2 text-left transition hover:border-slate-200 hover:bg-slate-50 sm:border-l sm:border-slate-200 sm:pl-3"
+              onClick={() => {
+                setProfileSubTab("overview");
+                setSection("profile");
+              }}
+              className={`flex cursor-pointer items-center gap-2.5 rounded-xl border py-1 pr-2 pl-2 text-left transition sm:pl-3 ${
+                section === "profile"
+                  ? "border-[#7C3AED] bg-[#F4F0FF]/60"
+                  : "border-transparent hover:border-slate-200 hover:bg-slate-50"
+              }`}
             >
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#0F172A] text-xs font-bold text-white">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2563EB] text-xs font-bold text-white">
                 {avatarUrl ? (
                   <img
                     src={avatarUrl}
@@ -673,6 +884,11 @@ export default function TeacherDashboardClient({
             </button>
           </div>
         </header>
+
+        {/* RED/WHITE SCROLLING NOTICE MARQUEE — DASHBOARD ONLY (LIVE SYNCED) */}
+        {section === "dashboard" && (
+          <NoticeMarquee notices={teacherMarqueeNotices} label="NOTICE" />
+        )}
 
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
           {banner && (
@@ -701,14 +917,14 @@ export default function TeacherDashboardClient({
                 </h1>
                 <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
                   MGM Nursing Faculty Portal — confirm lectures, track students,
-                  and share study materials.
+                  publish notices, and share study materials.
                 </p>
               </div>
 
               <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div
                   onClick={() => setSection("timetable")}
-                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#111827] p-5 text-white"
+                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#111827] p-5 text-white transition hover:scale-[1.01]"
                 >
                   <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#2563EB]" />
                   <p className="relative text-xs text-slate-300">
@@ -723,7 +939,7 @@ export default function TeacherDashboardClient({
                 </div>
                 <div
                   onClick={() => setSection("all_students")}
-                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#7C3AED] p-5 text-white"
+                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#7C3AED] p-5 text-white transition hover:scale-[1.01]"
                 >
                   <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#EC4899]/70" />
                   <p className="relative text-xs text-purple-100">
@@ -738,7 +954,7 @@ export default function TeacherDashboardClient({
                 </div>
                 <div
                   onClick={() => setSection("subjects")}
-                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#2563EB] p-5 text-white"
+                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#2563EB] p-5 text-white transition hover:scale-[1.01]"
                 >
                   <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#14B8A6]" />
                   <p className="relative text-xs text-blue-100">Subjects</p>
@@ -748,7 +964,7 @@ export default function TeacherDashboardClient({
                 </div>
                 <div
                   onClick={() => setSection("materials")}
-                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#0EA5E9] p-5 text-white"
+                  className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#0EA5E9] p-5 text-white transition hover:scale-[1.01]"
                 >
                   <div className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-[#FACC15]" />
                   <p className="relative text-xs text-sky-100">
@@ -794,7 +1010,659 @@ export default function TeacherDashboardClient({
             </div>
           )}
 
-          {/* TAB 2: INTERACTIVE TIMETABLE (TEACHER CONFIRM / DECLINE ONLY) */}
+          {/* TAB 2: FULL-PAGE FACULTY PROFILE */}
+          {section === "profile" && (
+            <div className="space-y-6">
+              <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-r from-[#EEF2FF] via-[#F5F3FF] to-[#E0E7FF] p-6 shadow-xs sm:p-8">
+                <svg
+                  className="pointer-events-none absolute top-0 right-0 hidden h-full w-[420px] opacity-30 lg:block"
+                  viewBox="0 0 420 200"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path d="M120 200L220 20H420V200H120Z" fill="#C7D2FE" />
+                  <rect
+                    x="210"
+                    y="55"
+                    width="175"
+                    height="130"
+                    rx="8"
+                    fill="#FFFFFF"
+                  />
+                  <rect
+                    x="228"
+                    y="80"
+                    width="32"
+                    height="28"
+                    rx="4"
+                    fill="#A5B4FC"
+                  />
+                  <rect
+                    x="272"
+                    y="80"
+                    width="32"
+                    height="28"
+                    rx="4"
+                    fill="#A5B4FC"
+                  />
+                  <rect
+                    x="316"
+                    y="80"
+                    width="32"
+                    height="28"
+                    rx="4"
+                    fill="#A5B4FC"
+                  />
+                  <rect
+                    x="228"
+                    y="122"
+                    width="32"
+                    height="28"
+                    rx="4"
+                    fill="#C4B5FD"
+                  />
+                  <rect
+                    x="272"
+                    y="122"
+                    width="32"
+                    height="28"
+                    rx="4"
+                    fill="#C4B5FD"
+                  />
+                  <rect
+                    x="316"
+                    y="122"
+                    width="32"
+                    height="28"
+                    rx="4"
+                    fill="#C4B5FD"
+                  />
+                  <rect
+                    x="260"
+                    y="32"
+                    width="90"
+                    height="14"
+                    rx="7"
+                    fill="#7C3AED"
+                    fillOpacity="0.35"
+                  />
+                </svg>
+
+                <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-center">
+                    <div className="relative flex flex-col items-center">
+                      <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-4 border-white bg-[#2563EB] text-2xl font-extrabold text-white shadow-md">
+                        {avatarUrl ? (
+                          <img
+                            src={avatarUrl}
+                            alt={teacherName}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          initials
+                        )}
+                      </div>
+                      <span className="-mt-3 inline-flex items-center gap-1 rounded-full border-2 border-white bg-emerald-500 px-3 py-0.5 text-[11px] font-bold text-white shadow-xs">
+                        <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                        Active
+                      </span>
+                    </div>
+
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+                          {teacherName}
+                        </h1>
+                        <span
+                          title="Verified Faculty Account"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#2563EB] text-white"
+                        >
+                          <svg
+                            className="h-3.5 w-3.5"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="3"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                        </span>
+                      </div>
+
+                      <p className="mt-1 text-sm font-medium text-slate-600">
+                        {teacherMeta} • ID:{" "}
+                        <span className="font-mono font-bold text-slate-800">
+                          {teacherCode}
+                        </span>
+                      </p>
+
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-white/90 px-3 py-1 text-xs font-bold text-indigo-700">
+                          <img
+                            src={MGM_LOGO_URL}
+                            alt="MGM Nursing"
+                            className="h-4 w-4 rounded-sm object-contain"
+                          />
+                          MGM Nursing
+                        </span>
+                        <span className="text-xs font-medium text-slate-500">
+                          Guiding Excellence in Nursing Education
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setSection("dashboard")}
+                    className="self-start cursor-pointer rounded-xl border border-slate-200 bg-white/90 px-4 py-2 text-xs font-bold text-slate-700 shadow-xs hover:bg-white sm:self-center"
+                  >
+                    ← Dashboard
+                  </button>
+                </div>
+              </section>
+
+              <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                    <svg
+                      className="h-5 w-5"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <rect x="3" y="4" width="18" height="18" rx="2" />
+                      <line x1="16" y1="2" x2="16" y2="6" />
+                      <line x1="8" y1="2" x2="8" y2="6" />
+                      <line x1="3" y1="10" x2="21" y2="10" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-xl font-extrabold text-slate-900">
+                      {initialTimetable.length}
+                    </p>
+                    <p className="text-xs font-medium text-slate-500">
+                      Scheduled Lectures
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-[#7C3AED]">
+                    <svg
+                      className="h-5 w-5"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <rect x="2" y="3" width="20" height="14" rx="2" />
+                      <line x1="8" y1="21" x2="16" y2="21" />
+                      <line x1="12" y1="17" x2="12" y2="21" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-xl font-extrabold text-slate-900">
+                      {distinctDeviceCount}
+                    </p>
+                    <p className="text-xs font-medium text-slate-500">
+                      Device Types
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2563EB]">
+                    <svg
+                      className="h-5 w-5"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <circle cx="12" cy="12" r="10" />
+                      <polyline points="12 6 12 12 16 14" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-lg font-extrabold text-slate-900">
+                      {formattedJoinedDate}
+                    </p>
+                    <p className="text-xs font-medium text-slate-500">
+                      Account Created
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                    <svg
+                      className="h-5 w-5"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                      <polyline points="22 4 12 14.01 9 11.01" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-lg font-extrabold text-emerald-700">
+                      Active
+                    </p>
+                    <p className="text-xs font-medium text-slate-500">
+                      Account Status
+                    </p>
+                  </div>
+                </div>
+              </section>
+
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: "overview", label: "Profile" },
+                    { id: "workload", label: "Academic Workload" },
+                    { id: "activity", label: "Activity & Devices" },
+                    { id: "settings", label: "Security & Settings" },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setProfileSubTab(t.id)}
+                    className={`cursor-pointer rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      profileSubTab === t.id
+                        ? "bg-[#7C3AED] text-white shadow-xs"
+                        : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {profileSubTab === "overview" && (
+                <div className="space-y-6">
+                  <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">
+                      <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
+                        <div>
+                          <h2 className="text-base font-bold text-slate-900">
+                            Personal Information
+                          </h2>
+                          <p className="text-xs text-slate-500">
+                            Faculty credentials and official contact details
+                          </p>
+                        </div>
+                        {teacherRecordId && (
+                          <button
+                            type="button"
+                            onClick={() => setShowPhotoUpload((p) => !p)}
+                            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                          >
+                            {showPhotoUpload ? "Close Photo" : "Change Photo"}
+                          </button>
+                        )}
+                      </div>
+
+                      {showPhotoUpload && teacherRecordId && (
+                        <div className="mb-5">
+                          <ImageUploadField
+                            label="Upload Profile Photograph"
+                            value={avatarUrl}
+                            folder="teacher"
+                            onUploaded={handleInlinePhotoUpload}
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+                        <div className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#2563EB] text-2xl font-extrabold text-white shadow-xs">
+                          {avatarUrl ? (
+                            <img
+                              src={avatarUrl}
+                              alt={teacherName}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            initials
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-3">
+                          <div>
+                            <p className="text-base font-bold text-slate-900">
+                              {teacherName}
+                            </p>
+                            <p className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-emerald-600">
+                              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                              Account Active
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-3 text-xs sm:grid-cols-2">
+                            <div>
+                              <p className="font-medium text-slate-400">
+                                Faculty ID
+                              </p>
+                              <p className="mt-0.5 font-mono font-bold text-slate-900">
+                                {teacherCode}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="font-medium text-slate-400">
+                                Email Address
+                              </p>
+                              <p className="mt-0.5 break-all font-mono font-semibold text-[#6D28D9]">
+                                {teacherEmail}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="font-medium text-slate-400">
+                                Contact Number
+                              </p>
+                              <p className="mt-0.5 font-semibold text-slate-800">
+                                {teacherPhone || "—"}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="font-medium text-slate-400">
+                                Account Created
+                              </p>
+                              <p className="mt-0.5 font-semibold text-slate-800">
+                                {formattedJoinedDate}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">
+                      <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-4">
+                        <div>
+                          <h2 className="text-base font-bold text-slate-900">
+                            Assigned Classes &amp; Subjects
+                          </h2>
+                          <p className="text-xs text-slate-500">
+                            Departments, academic years, and curriculum coverage
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSection("subjects")}
+                          className="cursor-pointer rounded-xl bg-[#F4F0FF] px-3 py-1.5 text-xs font-bold text-[#6D28D9] hover:bg-purple-100"
+                        >
+                          Open Subjects
+                        </button>
+                      </div>
+
+                      {workloadList.length === 0 ? (
+                        <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+                          No subjects or departments mapped yet.
+                        </p>
+                      ) : (
+                        <div className="divide-y divide-slate-100">
+                          {workloadList.slice(0, 6).map((item, idx) => (
+                            <div
+                              key={`${item.department}-${idx}`}
+                              className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-bold text-slate-900">
+                                  {item.department}
+                                </p>
+                                <p className="truncate text-[11px] text-slate-500">
+                                  {item.years.join(", ")}
+                                  {item.subjects ? ` • ${item.subjects}` : ""}
+                                </p>
+                              </div>
+                              <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                                Active
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">
+                      <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+                        <h2 className="text-base font-bold text-slate-900">
+                          Last Login Information
+                        </h2>
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          Online
+                        </span>
+                      </div>
+
+                      {!latestSession ? (
+                        <p className="text-xs text-slate-500">
+                          No tracked login session data available yet.
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                          <div>
+                            <p className="font-medium text-slate-400">Device</p>
+                            <p className="mt-0.5 font-bold text-slate-900">
+                              {latestSession.device_type}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {latestSession.browser} • {latestSession.os}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="font-medium text-slate-400">
+                              IP Address
+                            </p>
+                            <p className="mt-0.5 font-mono font-bold text-slate-900">
+                              {latestSession.ip_address}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="font-medium text-slate-400">
+                              Login Time
+                            </p>
+                            <p className="mt-0.5 font-semibold text-slate-700">
+                              {new Date(
+                                latestSession.created_at,
+                              ).toLocaleString()}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="font-medium text-slate-400">
+                              Session ID
+                            </p>
+                            <p className="mt-0.5 font-mono font-semibold text-[#6D28D9]">
+                              {latestSession.session_id}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">
+                      <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+                        <h2 className="text-base font-bold text-slate-900">
+                          Recent Account Activity
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => setProfileSubTab("activity")}
+                          className="cursor-pointer text-xs font-bold text-[#7C3AED] hover:underline"
+                        >
+                          View All →
+                        </button>
+                      </div>
+
+                      {mySessions.length === 0 ? (
+                        <p className="text-xs text-slate-500">
+                          No recent sign-in activity recorded.
+                        </p>
+                      ) : (
+                        <div className="space-y-3">
+                          {mySessions.slice(0, 4).map((s) => (
+                            <div
+                              key={s.id}
+                              className="flex items-start gap-3 text-xs"
+                            >
+                              <span
+                                className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${
+                                  s.status === "active"
+                                    ? "bg-emerald-500"
+                                    : s.status === "terminated"
+                                      ? "bg-rose-500"
+                                      : "bg-amber-400"
+                                }`}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="font-bold text-slate-900">
+                                  {s.status === "active"
+                                    ? "Successful Login"
+                                    : s.status === "terminated"
+                                      ? "Session Terminated"
+                                      : "User Signed Out"}
+                                </p>
+                                <p className="truncate text-[11px] text-slate-500">
+                                  {s.browser} • {s.os} •{" "}
+                                  {new Date(s.created_at).toLocaleString()}
+                                </p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {profileSubTab === "workload" && (
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+                  <h2 className="mb-4 text-base font-bold text-slate-900">
+                    Teaching Assignments &amp; Scheduled Sessions
+                  </h2>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    {workloadList.map((item, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-xl border border-slate-200 p-4"
+                      >
+                        <p className="text-sm font-bold text-slate-900">
+                          {item.department}
+                        </p>
+                        <p className="mt-1 text-xs font-semibold text-[#6D28D9]">
+                          Years: {item.years.join(", ")}
+                        </p>
+                        {item.subjects && (
+                          <p className="mt-1 text-xs text-slate-600">
+                            Subjects: {item.subjects}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {profileSubTab === "activity" && (
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+                  <h2 className="mb-4 text-base font-bold text-slate-900">
+                    All Logged-In Devices &amp; Session History (
+                    {mySessions.length})
+                  </h2>
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full min-w-[640px] text-left text-xs">
+                      <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-500 uppercase">
+                        <tr>
+                          <th className="px-4 py-3">Session ID</th>
+                          <th className="px-4 py-3">Device &amp; Browser</th>
+                          <th className="px-4 py-3">IP Address</th>
+                          <th className="px-4 py-3">Login Time</th>
+                          <th className="px-4 py-3">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {mySessions.map((s) => (
+                          <tr key={s.id}>
+                            <td className="px-4 py-3 font-mono font-bold text-[#6D28D9]">
+                              {s.session_id}
+                            </td>
+                            <td className="px-4 py-3">
+                              {s.device_type} • {s.browser} ({s.os})
+                            </td>
+                            <td className="px-4 py-3 font-mono">
+                              {s.ip_address}
+                            </td>
+                            <td className="px-4 py-3 text-slate-600">
+                              {new Date(s.created_at).toLocaleString()}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                                  s.status === "active"
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : s.status === "terminated"
+                                      ? "bg-rose-100 text-rose-700"
+                                      : "bg-slate-200 text-slate-600"
+                                }`}
+                              >
+                                {s.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {profileSubTab === "settings" && (
+                <AccountSettingsPanel
+                  role="teacher"
+                  recordId={teacherRecordId}
+                  fullName={teacherName}
+                  email={teacherEmail}
+                  phone={teacherPhone}
+                  codeOrClass={`${teacherCode} • ${teacherMeta}`}
+                  avatarUrl={avatarUrl}
+                  permissions={effectivePerms}
+                  mySessions={mySessions}
+                  onAvatarUpdated={(url) => setAvatarUrl(url)}
+                  onNotify={notify}
+                />
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: SEND NOTICES TO STUDENTS */}
+          {section === "notices" && (
+            <NoticeBoardModule
+              role="teacher"
+              currentUserId={authUserId}
+              currentUserName={teacherName}
+              initialNotices={liveNotices}
+              onNotify={notify}
+            />
+          )}
+
+          {/* TAB 4: INTERACTIVE TIMETABLE */}
           {section === "timetable" && (
             <TimetableModule
               role="teacher"
@@ -803,7 +1671,7 @@ export default function TeacherDashboardClient({
             />
           )}
 
-          {/* TAB 3: ALL STUDENTS (CLICKABLE PROFILES) */}
+          {/* TAB 5: ALL STUDENTS */}
           {section === "all_students" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <div className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 pb-4">
@@ -918,7 +1786,7 @@ export default function TeacherDashboardClient({
             </div>
           )}
 
-          {/* TAB 4: REQUEST NEW STUDENT */}
+          {/* TAB 6: REQUEST NEW STUDENT */}
           {section === "request_student" && (
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
               <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-7">
@@ -1035,7 +1903,7 @@ export default function TeacherDashboardClient({
             </div>
           )}
 
-          {/* TAB 5: SUBJECTS */}
+          {/* TAB 7: SUBJECTS */}
           {section === "subjects" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <h2 className="mb-4 text-base font-bold text-slate-900">
@@ -1105,7 +1973,7 @@ export default function TeacherDashboardClient({
             </div>
           )}
 
-          {/* TAB 6: STUDY MATERIALS */}
+          {/* TAB 8: STUDY MATERIALS */}
           {section === "materials" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -1197,7 +2065,7 @@ export default function TeacherDashboardClient({
             </div>
           )}
 
-          {/* TAB 7: SETTINGS */}
+          {/* TAB 9: SETTINGS */}
           {section === "settings" && (
             <AccountSettingsPanel
               role="teacher"
@@ -1232,19 +2100,11 @@ export default function TeacherDashboardClient({
         </footer>
       </div>
 
-      {/* INTERACTIVE STUDENT PROFILE & EXAM RECORDING MODAL */}
       <StudentProfileModal
         studentId={profileStudentId}
         viewerRole="teacher"
         onClose={() => setProfileStudentId(null)}
         onXpUpdated={() => router.refresh()}
-      />
-
-      {/* TEACHER SELF PROFILE MODAL (ZERO GAMIFICATION) */}
-      <StaffProfileModal
-        staffType={selfProfileOpen ? "teacher" : null}
-        recordOrAuthId={selfProfileOpen ? teacherRecordId || authUserId : null}
-        onClose={() => setSelfProfileOpen(false)}
       />
     </div>
   );

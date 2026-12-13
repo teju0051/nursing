@@ -2,6 +2,10 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getEffectivePermissions, getServiceClient } from "@/lib/security";
+import {
+  getCollegeSettingsAction,
+  getNoticesAction,
+} from "@/app/actions/commercial";
 import type { AppRole } from "@/lib/rbac-config";
 import AdminDashboardClient from "./AdminDashboardClient";
 
@@ -41,6 +45,8 @@ async function AdminContent() {
     sessionsRes,
     rolePermsRes,
     auditLogsRes,
+    collegeSettings,
+    notices,
   ] = await Promise.all([
     supabase
       .from("courses")
@@ -95,6 +101,8 @@ async function AdminContent() {
           .order("created_at", { ascending: false })
           .limit(250)
       : Promise.resolve({ data: [] }),
+    getCollegeSettingsAction(),
+    getNoticesAction(),
   ]);
 
   const myAdminRecord = (adminsRes.data ?? []).find(
@@ -108,6 +116,8 @@ async function AdminContent() {
       adminRole={role}
       myAdminRecord={myAdminRecord ?? null}
       permissions={permissions}
+      initialCollegeSettings={collegeSettings}
+      initialNotices={notices}
       initialCourses={courses ?? []}
       initialLessons={lessons ?? []}
       initialStudents={students ?? []}
@@ -128,7 +138,7 @@ export default function AdminPage() {
     <Suspense
       fallback={
         <div className="flex h-screen w-full items-center justify-center bg-white text-sm font-medium text-slate-600">
-          Loading MGM Nursing Admin ERP...
+          Loading Nursing Admin ERP...
         </div>
       }
     >

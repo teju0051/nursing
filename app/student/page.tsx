@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getEffectivePermissions, getServiceClient } from "@/lib/security";
+import { getNoticesAction } from "@/app/actions/commercial";
 import type { AppRole } from "@/lib/rbac-config";
 import StudentLmsClient from "./StudentLmsClient";
 
@@ -25,6 +26,7 @@ async function StudentContent() {
     { data: lessons },
     { data: corrections },
     { data: timetable },
+    notices,
   ] = await Promise.all([
     supabase.from("profiles").select("role, email").eq("id", user.id).single(),
     db.from("students").select("*").eq("auth_user_id", user.id).maybeSingle(),
@@ -48,6 +50,7 @@ async function StudentContent() {
       .select("*")
       .order("lecture_date", { ascending: true })
       .order("start_time", { ascending: true }),
+    getNoticesAction(),
   ]);
 
   let studentRecord = byAuthRes.data;
@@ -62,12 +65,20 @@ async function StudentContent() {
   }
 
   let completedLessonIds: string[] = [];
+  let examsAttempted = 0;
   if (studentRecord?.id) {
-    const { data: prog } = await db
-      .from("student_lesson_progress")
-      .select("lesson_id")
-      .eq("student_id", studentRecord.id);
+    const [{ data: prog }, { count: examCount }] = await Promise.all([
+      db
+        .from("student_lesson_progress")
+        .select("lesson_id")
+        .eq("student_id", studentRecord.id),
+      db
+        .from("student_exam_results")
+        .select("id", { count: "exact", head: true })
+        .eq("student_id", studentRecord.id),
+    ]);
     completedLessonIds = (prog ?? []).map((p) => p.lesson_id);
+    examsAttempted = examCount ?? 0;
   }
 
   const role = (profile?.role || "student") as AppRole;
@@ -99,6 +110,9 @@ async function StudentContent() {
       studentMeta={meta}
       studentAvatarUrl={studentRecord?.avatar_url ?? ""}
       studentPhone={studentRecord?.phone ?? ""}
+      studentBatch={studentRecord?.batch ?? "2026-2030"}
+      studentJoinedAt={studentRecord?.created_at ?? ""}
+      examsAttempted={examsAttempted}
       studentClassInfo={
         studentRecord
           ? {
@@ -110,6 +124,7 @@ async function StudentContent() {
       }
       permissions={permissions}
       mySessions={mySessions ?? []}
+      initialNotices={notices}
       initialXp={studentRecord?.total_xp ?? 0}
       initialCompletedLessonIds={completedLessonIds}
       courses={courses ?? []}
@@ -125,7 +140,7 @@ export default function StudentPage() {
     <Suspense
       fallback={
         <div className="flex h-screen w-full items-center justify-center bg-white text-sm font-medium text-slate-600">
-          Loading MGM Nursing Student LMS...
+          Loading Nursing Student LMS...
         </div>
       }
     >

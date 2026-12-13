@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import {
   createTrackedSessionAction,
@@ -18,8 +17,6 @@ const COMPANY_LOGO_URL =
 const COMPANY_SITE_URL = "https://zen-tech.vercel.app/";
 
 export default function LoginPage() {
-  const router = useRouter();
-
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -28,11 +25,24 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const savedUsername = localStorage.getItem(REMEMBER_KEY);
-    if (savedUsername) {
-      setUsername(savedUsername);
-      setRememberMe(true);
+    setLoading(false);
+    setError(null);
+
+    try {
+      const savedUsername = localStorage.getItem(REMEMBER_KEY);
+      if (savedUsername) {
+        setUsername(savedUsername);
+        setRememberMe(true);
+      }
+    } catch {
+      // ignore storage errors
     }
+
+    const handlePageShow = () => {
+      setLoading(false);
+    };
+    window.addEventListener("pageshow", handlePageShow);
+    return () => window.removeEventListener("pageshow", handlePageShow);
   }, []);
 
   async function handleLogin(e: React.FormEvent<HTMLFormElement>) {
@@ -43,10 +53,14 @@ export default function LoginPage() {
     try {
       const cleanedUsername = username.trim().toLowerCase();
 
-      if (rememberMe) {
-        localStorage.setItem(REMEMBER_KEY, cleanedUsername);
-      } else {
-        localStorage.removeItem(REMEMBER_KEY);
+      try {
+        if (rememberMe) {
+          localStorage.setItem(REMEMBER_KEY, cleanedUsername);
+        } else {
+          localStorage.removeItem(REMEMBER_KEY);
+        }
+      } catch {
+        // ignore storage errors
       }
 
       const emailForAuth = cleanedUsername.includes("@")
@@ -75,14 +89,14 @@ export default function LoginPage() {
         .eq("id", data.user.id)
         .single();
 
-      if (profile?.role === "super_admin" || profile?.role === "admin") {
-        router.push("/admin");
-      } else if (profile?.role === "teacher") {
-        router.push("/teacher");
-      } else {
-        router.push("/student");
-      }
-      router.refresh();
+      const targetPath =
+        profile?.role === "super_admin" || profile?.role === "admin"
+          ? "/admin"
+          : profile?.role === "teacher"
+            ? "/teacher"
+            : "/student";
+
+      window.location.replace(targetPath);
     } catch {
       setError("Unable to connect right now. Please try again.");
       setLoading(false);
@@ -383,10 +397,6 @@ export default function LoginPage() {
                   />
                   <span>Remember me</span>
                 </label>
-
-                <span className="font-medium text-slate-400">
-                  MGM ERP &amp; LMS
-                </span>
               </div>
 
               {error && (

@@ -1,18 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import NursingLoader from "@/components/NursingLoader";
 import AppSidebar, { type SidebarNavItem } from "@/components/AppSidebar";
 import TimetableModule from "@/components/TimetableModule";
 import GamificationCard from "@/components/GamificationCard";
-import StudentProfileModal from "@/components/StudentProfileModal";
 import SessionGuard from "@/components/SessionGuard";
 import GlobalSearchBar from "@/components/GlobalSearchBar";
 import AccountSettingsPanel from "@/components/AccountSettingsPanel";
-import { recordLogoutSessionAction } from "@/app/actions/security";
+import ImageUploadField from "@/components/ImageUploadField";
+import NoticeMarquee from "@/components/NoticeMarquee";
+import type { NoticeRecord } from "@/app/actions/commercial";
+import { updateProfileAvatarAction } from "@/app/actions/security";
+import { performInstantLogout } from "@/lib/logout";
 import { completeLessonAndAwardXpAction } from "@/app/actions/gamification";
+import { getLeagueProgress } from "@/lib/gamification";
 import {
   fullPermissionMap,
   type EffectivePermissionMap,
@@ -23,6 +26,7 @@ import type { TimetableEntry } from "@/app/actions/timetable";
 const COMPANY_LOGO_URL =
   "https://teju0051.github.io/Assets/zentehc-remove-bg.png";
 const COMPANY_SITE_URL = "https://zen-tech.vercel.app/";
+const MGM_LOGO_URL = "https://mgmmcha.org/images/logos/mgmlogo.png";
 const PROGRESS_KEY = "mgm_lms_completed_lessons";
 
 type Course = {
@@ -54,6 +58,7 @@ type CorrectionRequest = {
 
 type StudentNav =
   | "dashboard"
+  | "profile"
   | "timetable"
   | "modules"
   | "video"
@@ -61,6 +66,21 @@ type StudentNav =
   | "case_study"
   | "notes"
   | "settings";
+
+const ACHIEVEMENT_BADGES = [
+  { id: "beginner", title: "Beginner", xpTarget: 100 },
+  { id: "knowledge", title: "Knowledge", xpTarget: 500 },
+  { id: "scholar", title: "Scholar", xpTarget: 1000 },
+  { id: "top_performer", title: "Top Performer", xpTarget: 2000 },
+];
+
+function normalizeCompare(value?: string | null): string {
+  return (value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\./g, "")
+    .replace(/\s+/g, " ");
+}
 
 function getEmbedUrl(
   url: string,
@@ -115,6 +135,21 @@ function StudentNavIcon({ id }: { id: StudentNav }) {
           <rect x="14" y="3" width="7" height="7" rx="1.5" />
           <rect x="14" y="14" width="7" height="7" rx="1.5" />
           <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        </svg>
+      );
+    case "profile":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+          <circle cx="12" cy="7" r="4" />
         </svg>
       );
     case "timetable":
@@ -218,7 +253,7 @@ function StudentNavIcon({ id }: { id: StudentNav }) {
           strokeLinejoin="round"
         >
           <circle cx="12" cy="12" r="3" />
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
         </svg>
       );
   }
@@ -233,9 +268,14 @@ export default function StudentLmsClient({
   studentMeta = "Nursing LMS",
   studentAvatarUrl = "",
   studentPhone = "",
+  studentRollNo = "",
+  studentBatch = "2026-2030",
+  studentJoinedAt = "",
+  examsAttempted = 0,
   studentClassInfo,
   permissions,
   mySessions = [],
+  initialNotices = [],
   initialXp = 0,
   initialCompletedLessonIds = [],
   courses = [],
@@ -251,6 +291,10 @@ export default function StudentLmsClient({
   studentMeta?: string;
   studentAvatarUrl?: string;
   studentPhone?: string;
+  studentRollNo?: string;
+  studentBatch?: string;
+  studentJoinedAt?: string;
+  examsAttempted?: number;
   studentClassInfo?: {
     courseProgram: string;
     academicYear: string;
@@ -258,6 +302,7 @@ export default function StudentLmsClient({
   };
   permissions?: EffectivePermissionMap;
   mySessions?: UserSessionRecord[];
+  initialNotices?: NoticeRecord[];
   initialXp?: number;
   initialCompletedLessonIds?: string[];
   courses: Course[];
@@ -265,16 +310,19 @@ export default function StudentLmsClient({
   initialCorrections?: CorrectionRequest[];
   initialTimetable?: TimetableEntry[];
 }) {
-  const router = useRouter();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const effectivePerms = permissions ?? fullPermissionMap();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [profileOpenId, setProfileOpenId] = useState<string | null>(null);
-  const [fallbackProfileOpen, setFallbackProfileOpen] = useState(false);
   const [activeNav, setActiveNav] = useState<StudentNav>("dashboard");
   const [avatarUrl, setAvatarUrl] = useState(studentAvatarUrl);
+  const [showPhotoUpload, setShowPhotoUpload] = useState(false);
+
+  // Live notices state (populated by SSR + direct client fetch + Realtime)
+  const [liveNotices, setLiveNotices] =
+    useState<NoticeRecord[]>(initialNotices);
+
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [activeCourseId, setActiveCourseId] = useState<string>(
     courses[0]?.id ?? "",
@@ -306,6 +354,55 @@ export default function StudentLmsClient({
     setTimeout(() => setXpBanner(null), 4000);
   }
 
+  // Keep synced if server props refresh
+  useEffect(() => {
+    if (initialNotices.length > 0) {
+      setLiveNotices(initialNotices);
+    }
+  }, [initialNotices]);
+
+  // Direct client-side notice loader (bypasses stale caches & join issues)
+  const fetchFreshNotices = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("notices")
+      .select("*")
+      .order("is_pinned", { ascending: false })
+      .order("created_at", { ascending: false });
+
+    if (!error && data) {
+      setLiveNotices(data as NoticeRecord[]);
+    }
+  }, [supabase]);
+
+  // Fetch on mount, on tab focus, every 30s, and on Supabase Realtime changes
+  useEffect(() => {
+    fetchFreshNotices();
+
+    const handleFocus = () => {
+      fetchFreshNotices();
+    };
+    window.addEventListener("focus", handleFocus);
+
+    const intervalId = window.setInterval(fetchFreshNotices, 30000);
+
+    const channel = supabase
+      .channel("student-notices-live")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "notices" },
+        () => {
+          fetchFreshNotices();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+      window.clearInterval(intervalId);
+      supabase.removeChannel(channel);
+    };
+  }, [supabase, fetchFreshNotices]);
+
   useEffect(() => {
     try {
       const saved = localStorage.getItem(PROGRESS_KEY);
@@ -317,6 +414,46 @@ export default function StudentLmsClient({
       // ignore storage errors
     }
   }, []);
+
+  // Resilient notice filter for this student (case- & dot-insensitive)
+  const studentMarqueeNotices = useMemo(() => {
+    const myProgram = normalizeCompare(studentClassInfo?.courseProgram);
+    const myYear = normalizeCompare(studentClassInfo?.academicYear);
+
+    return liveNotices.filter((n) => {
+      const audience = normalizeCompare(n.target_audience);
+      if (
+        audience === "teachers" ||
+        audience === "teacher" ||
+        audience === "faculty"
+      ) {
+        return false;
+      }
+
+      const targetProgram = normalizeCompare(n.target_program);
+      if (
+        targetProgram &&
+        targetProgram !== "all" &&
+        myProgram &&
+        targetProgram !== myProgram
+      ) {
+        return false;
+      }
+
+      const targetYear = normalizeCompare(n.target_year);
+      if (
+        targetYear &&
+        targetYear !== "all" &&
+        targetYear !== "all years" &&
+        myYear &&
+        targetYear !== myYear
+      ) {
+        return false;
+      }
+
+      return true;
+    });
+  }, [liveNotices, studentClassInfo]);
 
   const categories = useMemo(
     () => ["All", ...Array.from(new Set(courses.map((c) => c.category)))],
@@ -356,6 +493,18 @@ export default function StudentLmsClient({
     const first = lessons.find((l) => l.course_id === courseId);
     setActiveLessonId(first?.id ?? "");
     setActiveNav("modules");
+  }
+
+  async function handleInlinePhotoUpload(url: string) {
+    setAvatarUrl(url);
+    setShowPhotoUpload(false);
+    if (!studentId) return;
+    const res = await updateProfileAvatarAction("student", studentId, url);
+    if (res.error) {
+      notify("error", res.error);
+    } else {
+      notify("success", "Profile photograph updated.");
+    }
   }
 
   async function toggleCompleted(lessonId: string) {
@@ -423,10 +572,7 @@ export default function StudentLmsClient({
   }
 
   async function handleLogout() {
-    await recordLogoutSessionAction();
-    await supabase.auth.signOut();
-    router.push("/login");
-    router.refresh();
+    await performInstantLogout();
   }
 
   const totalLessons = lessons.length;
@@ -451,6 +597,99 @@ export default function StudentLmsClient({
     return Array.from(map.entries()).map(([name, count]) => ({ name, count }));
   }, [courses]);
 
+  const { current: currentLeague } = getLeagueProgress(currentXp);
+
+  const leagueNextStep = useMemo(() => {
+    if (currentXp < 100) {
+      return {
+        nextName: "Bronze",
+        target: 100,
+        xpToGo: 100 - currentXp,
+        pct: Math.round((currentXp / 100) * 100),
+      };
+    }
+    if (currentXp < 500) {
+      return {
+        nextName: "Silver",
+        target: 500,
+        xpToGo: 500 - currentXp,
+        pct: Math.round(((currentXp - 100) / 400) * 100),
+      };
+    }
+    if (currentXp < 1000) {
+      return {
+        nextName: "Gold",
+        target: 1000,
+        xpToGo: 1000 - currentXp,
+        pct: Math.round(((currentXp - 500) / 500) * 100),
+      };
+    }
+    if (currentXp < 2000) {
+      return {
+        nextName: "Platinum",
+        target: 2000,
+        xpToGo: 2000 - currentXp,
+        pct: Math.round(((currentXp - 1000) / 1000) * 100),
+      };
+    }
+    return {
+      nextName: "Top League",
+      target: 2000,
+      xpToGo: 0,
+      pct: 100,
+    };
+  }, [currentXp]);
+
+  const unlockedBadgesCount = ACHIEVEMENT_BADGES.filter(
+    (b) => currentXp >= b.xpTarget,
+  ).length;
+
+  const completedCoursesCount = useMemo(() => {
+    return courses.filter((course) => {
+      const courseLessons = lessons.filter((l) => l.course_id === course.id);
+      return (
+        courseLessons.length > 0 &&
+        courseLessons.every((l) => completedIds.includes(l.id))
+      );
+    }).length;
+  }, [courses, lessons, completedIds]);
+
+  const displayRollNo = useMemo(() => {
+    if (studentRollNo) return studentRollNo;
+    if (studentId) return `NS-${studentId.slice(0, 6).toUpperCase()}`;
+    return "NS-2026-001";
+  }, [studentRollNo, studentId]);
+
+  const formattedJoinedDate = useMemo(() => {
+    const raw =
+      studentJoinedAt || mySessions[mySessions.length - 1]?.created_at || "";
+    if (!raw) return "Active Term";
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime())
+      ? "Active Term"
+      : d.toLocaleDateString("en-GB");
+  }, [studentJoinedAt, mySessions]);
+
+  const progressMilestones = [
+    {
+      label: "Complete 5 Lessons",
+      done: totalCompleted >= 5,
+    },
+    {
+      label: "Unlock Beginner Rank (100 XP)",
+      done: currentXp >= 100,
+    },
+    {
+      label: "Earn 3 Achievement Badges",
+      done: unlockedBadgesCount >= 3,
+    },
+    {
+      label: "Reach Silver League (500 XP)",
+      done: currentXp >= 500,
+    },
+  ];
+
+  // SVG Chart Calculations
   const targetRadius = 66;
   const targetArc = Math.PI * targetRadius;
   const targetOffset = targetArc - (completionPct / 100) * targetArc;
@@ -463,6 +702,11 @@ export default function StudentLmsClient({
   const segCase = (caseCount / safeTotal) * donutCirc;
   const segNotes = (notesCount / safeTotal) * donutCirc;
 
+  const profileRingRadius = 40;
+  const profileRingCirc = 2 * Math.PI * profileRingRadius;
+  const profileRingOffset =
+    profileRingCirc - (completionPct / 100) * profileRingCirc;
+
   const embed = activeLesson ? getEmbedUrl(activeLesson.resource_url) : null;
   const initials = (studentName || "MS").slice(0, 2).toUpperCase();
 
@@ -471,6 +715,11 @@ export default function StudentLmsClient({
       id: "dashboard",
       label: "Dashboard",
       icon: <StudentNavIcon id="dashboard" />,
+    },
+    {
+      id: "profile",
+      label: "My Profile",
+      icon: <StudentNavIcon id="profile" />,
     },
     {
       id: "timetable",
@@ -690,7 +939,6 @@ export default function StudentLmsClient({
         }
       />
 
-      {/* RIGHT MAIN AREA */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -724,17 +972,14 @@ export default function StudentLmsClient({
               <span>Start Learning →</span>
             </button>
 
-            {/* ALWAYS Opens Student Profile Modal (Never Settings) */}
             <button
               type="button"
-              onClick={() => {
-                if (studentId) {
-                  setProfileOpenId(studentId);
-                } else {
-                  setFallbackProfileOpen(true);
-                }
-              }}
-              className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-left transition hover:border-[#7C3AED] hover:bg-[#F4F0FF]/40"
+              onClick={() => setActiveNav("profile")}
+              className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-1.5 text-left transition ${
+                activeNav === "profile"
+                  ? "border-[#7C3AED] bg-[#F4F0FF]/60"
+                  : "border-slate-200 bg-white hover:border-[#7C3AED] hover:bg-[#F4F0FF]/40"
+              }`}
             >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2563EB] text-xs font-bold text-white sm:h-9 sm:w-9">
                 {avatarUrl ? (
@@ -759,6 +1004,11 @@ export default function StudentLmsClient({
           </div>
         </header>
 
+        {/* RED/WHITE SCROLLING NOTICE MARQUEE — DASHBOARD ONLY (LIVE SYNCED) */}
+        {activeNav === "dashboard" && (
+          <NoticeMarquee notices={studentMarqueeNotices} label="NOTICE" />
+        )}
+
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
           {xpBanner && (
             <div
@@ -777,60 +1027,63 @@ export default function StudentLmsClient({
             </div>
           )}
 
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
-                {activeNav === "dashboard"
-                  ? `Welcome Back, ${studentName}`
-                  : activeNav === "timetable"
-                    ? "My Class Timetable"
-                    : activeNav === "modules"
-                      ? "All Nursing Modules"
-                      : activeNav === "video"
-                        ? "Video Lectures"
-                        : activeNav === "pdf"
-                          ? "PDF & Lecture Slides"
-                          : activeNav === "case_study"
-                            ? "Clinical Case Studies"
-                            : activeNav === "notes"
-                              ? "Written Study Notes"
-                              : "Account Settings & Security"}
-              </h1>
-              <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-                {activeNav === "settings"
-                  ? "Manage your photograph, password, active devices, and name correction tickets."
-                  : activeNav === "timetable"
-                    ? "Real-time lecture schedule and cancellation alerts for your class."
-                    : "MGM Nursing LMS — track your progress, watch lectures, and study clinical cases."}
-              </p>
-            </div>
+          {activeNav !== "profile" && (
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
+                  {activeNav === "dashboard"
+                    ? `Welcome Back, ${studentName}`
+                    : activeNav === "timetable"
+                      ? "My Class Timetable"
+                      : activeNav === "modules"
+                        ? "All Nursing Modules"
+                        : activeNav === "video"
+                          ? "Video Lectures"
+                          : activeNav === "pdf"
+                            ? "PDF & Lecture Slides"
+                            : activeNav === "case_study"
+                              ? "Clinical Case Studies"
+                              : activeNav === "notes"
+                                ? "Written Study Notes"
+                                : "Account Settings & Security"}
+                </h1>
+                <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+                  {activeNav === "settings"
+                    ? "Manage your photograph, password, active devices, and name correction tickets."
+                    : activeNav === "timetable"
+                      ? "Real-time lecture schedule and cancellation alerts for your class."
+                      : "MGM Nursing LMS — track your progress, watch lectures, and study clinical cases."}
+                </p>
+              </div>
 
-            <div className="flex shrink-0 items-center gap-2.5">
-              {activeNav === "modules" && (
-                <select
-                  value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-[#7C3AED]"
-                >
-                  {categories.map((cat) => (
-                    <option key={cat} value={cat}>
-                      Category: {cat}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {activeNav !== "dashboard" && (
-                <button
-                  type="button"
-                  onClick={() => setActiveNav("dashboard")}
-                  className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold whitespace-nowrap text-slate-700 hover:bg-slate-100"
-                >
-                  ← Back to Dashboard
-                </button>
-              )}
+              <div className="flex shrink-0 items-center gap-2.5">
+                {activeNav === "modules" && (
+                  <select
+                    value={selectedCategory}
+                    onChange={(e) => setSelectedCategory(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-[#7C3AED]"
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        Category: {cat}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {activeNav !== "dashboard" && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveNav("dashboard")}
+                    className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold whitespace-nowrap text-slate-700 hover:bg-slate-100"
+                  >
+                    ← Back to Dashboard
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
+          {/* TAB 1: STUDENT DASHBOARD */}
           {activeNav === "dashboard" && (
             <div className="space-y-6">
               <GamificationCard xp={currentXp} />
@@ -1268,6 +1521,758 @@ export default function StudentLmsClient({
             </div>
           )}
 
+          {/* TAB 2: FULL-PAGE STUDENT PROFILE */}
+          {activeNav === "profile" && (
+            <div className="space-y-6">
+              <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#2563EB] via-[#4F46E5] to-[#7C3AED] p-6 text-white shadow-sm sm:p-8">
+                <svg
+                  className="pointer-events-none absolute top-0 right-0 hidden h-full w-[440px] opacity-25 lg:block"
+                  viewBox="0 0 440 210"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M110 210L210 0H440V210H110Z"
+                    fill="#FFFFFF"
+                    fillOpacity="0.22"
+                  />
+                  <rect
+                    x="215"
+                    y="48"
+                    width="190"
+                    height="145"
+                    rx="10"
+                    fill="#FFFFFF"
+                  />
+                  <rect
+                    x="235"
+                    y="76"
+                    width="34"
+                    height="28"
+                    rx="4"
+                    fill="#60A5FA"
+                  />
+                  <rect
+                    x="281"
+                    y="76"
+                    width="34"
+                    height="28"
+                    rx="4"
+                    fill="#60A5FA"
+                  />
+                  <rect
+                    x="327"
+                    y="76"
+                    width="34"
+                    height="28"
+                    rx="4"
+                    fill="#60A5FA"
+                  />
+                  <rect
+                    x="235"
+                    y="118"
+                    width="34"
+                    height="28"
+                    rx="4"
+                    fill="#818CF8"
+                  />
+                  <rect
+                    x="281"
+                    y="118"
+                    width="34"
+                    height="28"
+                    rx="4"
+                    fill="#818CF8"
+                  />
+                  <rect
+                    x="327"
+                    y="118"
+                    width="34"
+                    height="28"
+                    rx="4"
+                    fill="#818CF8"
+                  />
+                  <rect
+                    x="268"
+                    y="26"
+                    width="94"
+                    height="14"
+                    rx="7"
+                    fill="#FFFFFF"
+                    fillOpacity="0.7"
+                  />
+                </svg>
+
+                <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-center">
+                    <div className="relative flex flex-col items-center">
+                      <span
+                        className="mb-1 inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm"
+                        aria-hidden="true"
+                      >
+                        <svg
+                          className="h-3.5 w-3.5"
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                        >
+                          <path d="M3 18h18v2H3v-2zm0-2L1 6l6 4 5-6 5 6 6-4-2 10H3z" />
+                        </svg>
+                      </span>
+                      <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-4 border-white/90 bg-[#1D4ED8] text-2xl font-extrabold text-white shadow-lg ring-4 ring-white/20">
+                        {avatarUrl ? (
+                          <img
+                            src={avatarUrl}
+                            alt={studentName}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          initials
+                        )}
+                      </div>
+                      <span className="-mt-3 inline-flex items-center gap-1 rounded-full border-2 border-white bg-emerald-500 px-3 py-0.5 text-[11px] font-bold text-white shadow-xs">
+                        <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                        Active
+                      </span>
+                    </div>
+
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+                          {studentName}
+                        </h1>
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-white backdrop-blur-xs">
+                          <img
+                            src={MGM_LOGO_URL}
+                            alt="MGM Nursing"
+                            className="h-4 w-4 rounded-sm bg-white object-contain p-0.5"
+                          />
+                          MGM Nursing
+                        </span>
+                      </div>
+
+                      <p className="mt-1 text-sm font-medium text-blue-100">
+                        Nursing LMS Student Portal
+                      </p>
+
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-white">
+                        <span className="inline-flex items-center gap-1.5">
+                          <svg
+                            className="h-4 w-4 text-blue-200"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
+                            <path d="M6 12v5c3 3 9 3 12 0v-5" />
+                          </svg>
+                          {studentClassInfo?.courseProgram || "B.Sc. Nursing"} •{" "}
+                          {studentClassInfo?.academicYear || "Active Batch"} •
+                          Batch {studentBatch}
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        <span className="rounded-full border border-white/25 bg-white/15 px-3 py-1 font-mono text-xs font-bold text-white">
+                          Roll No: {displayRollNo}
+                        </span>
+                        <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-bold text-white">
+                          {currentXp.toLocaleString()} XP
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveNav("dashboard")}
+                    className="self-start cursor-pointer rounded-xl border border-white/25 bg-white/15 px-4 py-2 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white/25 sm:self-center"
+                  >
+                    ← Dashboard
+                  </button>
+                </div>
+              </section>
+
+              <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-7">
+                  <div className="mb-4 flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-500">
+                        <svg
+                          className="h-4 w-4"
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                        >
+                          <path d="M18 4h2a1 1 0 0 1 1 1v3a5 5 0 0 1-4 4.9A6 6 0 0 1 13 15.9V19h4v2H7v-2h4v-3.1A6 6 0 0 1 7 12.9 5 5 0 0 1 3 8V5a1 1 0 0 1 1-1h2V2h12v2zM5 6v2a3 3 0 0 0 2 2.82V6H5zm14 2V6h-2v4.82A3 3 0 0 0 19 8z" />
+                        </svg>
+                      </span>
+                      <h2 className="text-base font-bold text-slate-900">
+                        Academic League
+                      </h2>
+                    </div>
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-bold ${currentLeague.accentBg} ${currentLeague.accentText}`}
+                    >
+                      {currentXp.toLocaleString()} XP Total
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <div className="flex shrink-0 flex-col items-center rounded-2xl border border-slate-100 bg-slate-50/80 px-6 py-4 text-center">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-100 text-[#4F46E5]">
+                        <svg
+                          className="h-6 w-6"
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                        >
+                          <path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14l-5-4.87 6.91-1.01L12 2z" />
+                        </svg>
+                      </div>
+                      <p className="mt-2 text-sm font-bold text-slate-900">
+                        {currentXp === 0 ? "No League Yet" : currentLeague.name}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {currentXp === 0
+                          ? "Default starting status"
+                          : "Current academic tier"}
+                      </p>
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                        <span className="text-slate-900">
+                          {leagueNextStep.xpToGo > 0
+                            ? `Progress to ${leagueNextStep.nextName}`
+                            : "Top League Reached"}
+                        </span>
+                        <span className="text-[#6D28D9]">
+                          {leagueNextStep.xpToGo > 0
+                            ? `${leagueNextStep.xpToGo} XP to go (${leagueNextStep.pct}%)`
+                            : "100% Complete"}
+                        </span>
+                      </div>
+                      <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#2563EB] to-[#7C3AED] transition-all"
+                          style={{
+                            width: `${Math.max(4, leagueNextStep.pct)}%`,
+                          }}
+                        />
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Complete nursing modules (+25 XP) and clinical case
+                        studies (+50 XP) to advance your league rank.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 xl:col-span-5">
+                  <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-4">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2563EB]">
+                      <svg
+                        className="h-5 w-5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                      </svg>
+                    </div>
+                    <div>
+                      <p className="text-2xl font-extrabold text-slate-900">
+                        {courses.length}
+                      </p>
+                      <p className="text-xs font-medium text-slate-500">
+                        Courses Enrolled
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-4">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-[#7C3AED]">
+                      <svg
+                        className="h-5 w-5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M9 11l3 3L22 4" />
+                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                      </svg>
+                    </div>
+                    <div>
+                      <p className="text-2xl font-extrabold text-slate-900">
+                        {examsAttempted}
+                      </p>
+                      <p className="text-xs font-medium text-slate-500">
+                        Exams Attempted
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-4">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                      <svg
+                        className="h-5 w-5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                        <polyline points="22 4 12 14.01 9 11.01" />
+                      </svg>
+                    </div>
+                    <div>
+                      <p className="text-2xl font-extrabold text-slate-900">
+                        {completedCoursesCount}
+                      </p>
+                      <p className="text-xs font-medium text-slate-500">
+                        Completed Modules
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-4">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-500">
+                      <svg
+                        className="h-5 w-5"
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
+                      >
+                        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14l-5-4.87 6.91-1.01L12 2z" />
+                      </svg>
+                    </div>
+                    <div>
+                      <p className="text-2xl font-extrabold text-slate-900">
+                        {unlockedBadgesCount}
+                      </p>
+                      <p className="text-xs font-medium text-slate-500">
+                        Badges Earned
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">
+                  <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-[#2563EB]">
+                        <svg
+                          className="h-4 w-4"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                          <circle cx="12" cy="7" r="4" />
+                        </svg>
+                      </span>
+                      <h2 className="text-base font-bold text-slate-900">
+                        Personal Information
+                      </h2>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveNav("settings")}
+                      className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                    >
+                      Request Name Fix
+                    </button>
+                  </div>
+
+                  {showPhotoUpload && studentId && (
+                    <div className="mb-5">
+                      <ImageUploadField
+                        label="Upload Profile Photograph"
+                        value={avatarUrl}
+                        folder="student"
+                        onUploaded={handleInlinePhotoUpload}
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+                    <div className="flex flex-col items-center">
+                      <div className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#2563EB] text-2xl font-extrabold text-white shadow-xs">
+                        {avatarUrl ? (
+                          <img
+                            src={avatarUrl}
+                            alt={studentName}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          initials
+                        )}
+                      </div>
+                      {studentId && (
+                        <button
+                          type="button"
+                          onClick={() => setShowPhotoUpload((p) => !p)}
+                          className="mt-2 cursor-pointer text-xs font-bold text-[#7C3AED] hover:underline"
+                        >
+                          {showPhotoUpload ? "Cancel" : "Change Photo"}
+                        </button>
+                      )}
+                      <span className="mt-0.5 text-[10px] text-slate-400">
+                        PNG, JPG, WebP • Max 3MB
+                      </span>
+                    </div>
+
+                    <div className="min-w-0 flex-1 divide-y divide-slate-100 text-xs">
+                      <div className="flex items-center justify-between gap-3 py-2 first:pt-0">
+                        <span className="font-medium text-slate-400">Name</span>
+                        <span className="text-right font-bold text-slate-900">
+                          {studentName}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 py-2">
+                        <span className="font-medium text-slate-400">
+                          Roll No.
+                        </span>
+                        <span className="font-mono font-bold text-slate-900">
+                          {displayRollNo}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 py-2">
+                        <span className="font-medium text-slate-400">
+                          Class
+                        </span>
+                        <span className="text-right font-semibold text-slate-800">
+                          {studentClassInfo
+                            ? `${studentClassInfo.courseProgram} • ${studentClassInfo.academicYear} (Div ${studentClassInfo.division})`
+                            : studentMeta}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 py-2">
+                        <span className="font-medium text-slate-400">
+                          Email Address
+                        </span>
+                        <span className="truncate font-mono font-semibold text-[#6D28D9]">
+                          {studentEmail || "—"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 py-2">
+                        <span className="font-medium text-slate-400">
+                          Contact Number
+                        </span>
+                        <span className="font-semibold text-slate-800">
+                          {studentPhone || "—"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 py-2 last:pb-0">
+                        <span className="font-medium text-slate-400">
+                          Joined On
+                        </span>
+                        <span className="font-semibold text-slate-800">
+                          {formattedJoinedDate}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">
+                  <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-500">
+                        <svg
+                          className="h-4 w-4"
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                        >
+                          <path d="M18 4h2a1 1 0 0 1 1 1v3a5 5 0 0 1-4 4.9A6 6 0 0 1 13 15.9V19h4v2H7v-2h4v-3.1A6 6 0 0 1 7 12.9 5 5 0 0 1 3 8V5a1 1 0 0 1 1-1h2V2h12v2z" />
+                        </svg>
+                      </span>
+                      <h2 className="text-base font-bold text-slate-900">
+                        My Achievements
+                      </h2>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveNav("modules")}
+                      className="cursor-pointer text-xs font-bold text-[#7C3AED] hover:underline"
+                    >
+                      Earn More XP →
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {ACHIEVEMENT_BADGES.map((badge) => {
+                      const unlocked = currentXp >= badge.xpTarget;
+                      return (
+                        <div
+                          key={badge.id}
+                          className={`flex flex-col items-center justify-center rounded-2xl border p-4 text-center transition ${
+                            unlocked
+                              ? "border-amber-200 bg-amber-50/60"
+                              : "border-slate-200 bg-slate-50/70"
+                          }`}
+                        >
+                          <div
+                            className={`flex h-12 w-12 items-center justify-center rounded-2xl ${
+                              unlocked
+                                ? "bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-xs"
+                                : "bg-slate-200/80 text-slate-400"
+                            }`}
+                          >
+                            {unlocked ? (
+                              <svg
+                                className="h-6 w-6"
+                                viewBox="0 0 24 24"
+                                fill="currentColor"
+                              >
+                                <path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14l-5-4.87 6.91-1.01L12 2z" />
+                              </svg>
+                            ) : (
+                              <svg
+                                className="h-5 w-5"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <rect
+                                  x="5"
+                                  y="11"
+                                  width="14"
+                                  height="10"
+                                  rx="2"
+                                />
+                                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                              </svg>
+                            )}
+                          </div>
+                          <p
+                            className={`mt-2.5 text-xs font-bold ${
+                              unlocked ? "text-slate-900" : "text-slate-500"
+                            }`}
+                          >
+                            {badge.title}
+                          </p>
+                          <p className="mt-0.5 text-[11px] font-semibold text-slate-400">
+                            {badge.xpTarget} XP
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+
+              <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">
+                  <div className="mb-4 flex items-center gap-2.5 border-b border-slate-100 pb-3">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-purple-50 text-[#7C3AED]">
+                      <svg
+                        className="h-4 w-4"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <line x1="18" y1="20" x2="18" y2="10" />
+                        <line x1="12" y1="20" x2="12" y2="4" />
+                        <line x1="6" y1="20" x2="6" y2="14" />
+                      </svg>
+                    </span>
+                    <h2 className="text-base font-bold text-slate-900">
+                      Account Progress
+                    </h2>
+                  </div>
+
+                  <div className="grid grid-cols-1 items-center gap-5 sm:grid-cols-12">
+                    <div className="flex flex-col items-center sm:col-span-3">
+                      <svg viewBox="0 0 100 100" className="h-24 w-24">
+                        <circle
+                          cx="50"
+                          cy="50"
+                          r={profileRingRadius}
+                          fill="none"
+                          stroke="#EEF2FF"
+                          strokeWidth="9"
+                        />
+                        <circle
+                          cx="50"
+                          cy="50"
+                          r={profileRingRadius}
+                          fill="none"
+                          stroke="#7C3AED"
+                          strokeWidth="9"
+                          strokeLinecap="round"
+                          strokeDasharray={profileRingCirc}
+                          strokeDashoffset={profileRingOffset}
+                          transform="rotate(-90 50 50)"
+                        />
+                        <text
+                          x="50"
+                          y="54"
+                          textAnchor="middle"
+                          className="fill-slate-900 text-lg font-extrabold"
+                        >
+                          {completionPct}%
+                        </text>
+                      </svg>
+                      <p className="mt-1 text-center text-[11px] font-semibold text-slate-500">
+                        Overall Progress
+                      </p>
+                    </div>
+
+                    <div className="space-y-2.5 sm:col-span-5">
+                      {progressMilestones.map((m) => (
+                        <div
+                          key={m.label}
+                          className="flex items-center gap-2 text-xs"
+                        >
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                              m.done
+                                ? "border-emerald-500 bg-emerald-500 text-white"
+                                : "border-slate-300 bg-white"
+                            }`}
+                          >
+                            {m.done && (
+                              <svg
+                                className="h-2.5 w-2.5"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="3.5"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
+                            )}
+                          </span>
+                          <span
+                            className={
+                              m.done
+                                ? "font-semibold text-slate-900"
+                                : "text-slate-600"
+                            }
+                          >
+                            {m.label}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-col items-center rounded-2xl border border-indigo-100 bg-gradient-to-b from-[#EEF2FF] to-[#F5F3FF] p-4 text-center sm:col-span-4">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-400/20 text-amber-500">
+                        <svg
+                          className="h-6 w-6"
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                        >
+                          <path d="M18 4h2a1 1 0 0 1 1 1v3a5 5 0 0 1-4 4.9A6 6 0 0 1 13 15.9V19h4v2H7v-2h4v-3.1A6 6 0 0 1 7 12.9 5 5 0 0 1 3 8V5a1 1 0 0 1 1-1h2V2h12v2z" />
+                        </svg>
+                      </span>
+                      <p className="mt-2 text-xs font-extrabold text-indigo-900">
+                        Keep Learning!
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-snug text-slate-600">
+                        Unlock more rewards and achievements.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">
+                  <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-[#2563EB]">
+                        <svg
+                          className="h-4 w-4"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <circle cx="12" cy="12" r="10" />
+                          <polyline points="12 6 12 12 16 14" />
+                        </svg>
+                      </span>
+                      <h2 className="text-base font-bold text-slate-900">
+                        Recent Activity
+                      </h2>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveNav("settings")}
+                      className="cursor-pointer text-xs font-bold text-[#7C3AED] hover:underline"
+                    >
+                      View All →
+                    </button>
+                  </div>
+
+                  {mySessions.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+                      Your recent logins and study milestones will appear here.
+                    </div>
+                  ) : (
+                    <div className="space-y-3.5">
+                      {mySessions.slice(0, 4).map((s) => (
+                        <div
+                          key={s.id}
+                          className="flex items-start gap-3 text-xs"
+                        >
+                          <span
+                            className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${
+                              s.status === "active"
+                                ? "bg-[#2563EB]"
+                                : s.status === "terminated"
+                                  ? "bg-rose-500"
+                                  : "bg-slate-400"
+                            }`}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="font-bold text-slate-900">
+                              {s.status === "active"
+                                ? `Logged in from ${s.device_type} • ${s.browser}`
+                                : s.status === "terminated"
+                                  ? `Session ended on ${s.device_type}`
+                                  : `Signed out from ${s.device_type} • ${s.browser}`}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              {s.os} • {new Date(s.created_at).toLocaleString()}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* TAB 3: TIMETABLE */}
           {activeNav === "timetable" && (
             <TimetableModule
               role="student"
@@ -1277,6 +2282,7 @@ export default function StudentLmsClient({
             />
           )}
 
+          {/* TAB 4: SETTINGS */}
           {activeNav === "settings" && (
             <AccountSettingsPanel
               role="student"
@@ -1298,7 +2304,9 @@ export default function StudentLmsClient({
             />
           )}
 
+          {/* TAB 5+: LEARNING SECTIONS (MODULES / VIDEO / PDF / CASES / NOTES) */}
           {activeNav !== "dashboard" &&
+            activeNav !== "profile" &&
             activeNav !== "settings" &&
             activeNav !== "timetable" && (
               <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
@@ -1481,90 +2489,6 @@ export default function StudentLmsClient({
           </a>
         </footer>
       </div>
-
-      {/* ENROLLED STUDENT PROFILE MODAL */}
-      <StudentProfileModal
-        studentId={profileOpenId}
-        viewerRole="student"
-        onClose={() => setProfileOpenId(null)}
-      />
-
-      {/* FALLBACK STUDENT PROFILE MODAL (For test/preview student accounts without a DB row) */}
-      {fallbackProfileOpen && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
-          onClick={() => setFallbackProfileOpen(false)}
-        >
-          <div
-            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-3.5">
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#2563EB] text-base font-bold text-white">
-                  {avatarUrl ? (
-                    <img
-                      src={avatarUrl}
-                      alt={studentName}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    initials
-                  )}
-                </div>
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900">
-                    {studentName}
-                  </h2>
-                  <p className="text-xs font-medium text-slate-500">
-                    {studentMeta}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setFallbackProfileOpen(false)}
-                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              <GamificationCard xp={currentXp} />
-
-              <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs sm:grid-cols-2">
-                <div>
-                  <p className="font-semibold text-slate-400">Assigned Email</p>
-                  <p className="mt-0.5 break-all font-mono font-bold text-[#6D28D9]">
-                    {studentEmail || "—"}
-                  </p>
-                </div>
-                <div>
-                  <p className="font-semibold text-slate-400">Contact Number</p>
-                  <p className="mt-0.5 font-semibold text-slate-800">
-                    {studentPhone || "—"}
-                  </p>
-                </div>
-                <div>
-                  <p className="font-semibold text-slate-400">
-                    Completed Lessons
-                  </p>
-                  <p className="mt-0.5 font-bold text-emerald-600">
-                    {totalCompleted} / {totalLessons} ({completionPct}%)
-                  </p>
-                </div>
-                <div>
-                  <p className="font-semibold text-slate-400">Account Type</p>
-                  <p className="mt-0.5 font-semibold text-slate-800">
-                    {isAdminPreview ? "Staff Preview" : "Student Account"}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

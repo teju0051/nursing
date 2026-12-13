@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getEffectivePermissions, getServiceClient } from "@/lib/security";
+import { getNoticesAction } from "@/app/actions/commercial";
 import type { AppRole } from "@/lib/rbac-config";
 import TeacherDashboardClient from "./TeacherDashboardClient";
 
@@ -23,6 +24,7 @@ async function TeacherContent() {
     { data: students },
     { data: myRequests },
     { data: timetable },
+    notices,
   ] = await Promise.all([
     supabase.from("profiles").select("role, email").eq("id", user.id).single(),
     supabase
@@ -53,6 +55,7 @@ async function TeacherContent() {
       .select("*")
       .order("lecture_date", { ascending: true })
       .order("start_time", { ascending: true }),
+    getNoticesAction(),
   ]);
 
   if (
@@ -92,8 +95,11 @@ async function TeacherContent() {
           ? `${teacherRecord.designation} • ${teacherRecord.department}`
           : profile?.email || "Faculty Portal"
       }
+      teacherJoinedAt={teacherRecord?.created_at ?? ""}
+      teacherAssignedClasses={teacherRecord?.assigned_classes ?? []}
       permissions={permissions}
       mySessions={mySessions ?? []}
+      initialNotices={notices}
       initialCourses={courses ?? []}
       initialLessons={lessons ?? []}
       initialStudents={students ?? []}
@@ -108,7 +114,7 @@ export default function TeacherPage() {
     <Suspense
       fallback={
         <div className="flex h-screen w-full items-center justify-center bg-white text-sm font-medium text-slate-600">
-          Loading MGM Nursing Faculty Portal...
+          Loading Nursing Faculty Portal...
         </div>
       }
     >
