@@ -13,6 +13,7 @@ import ImageUploadField from "@/components/ImageUploadField";
 import NoticeMarquee from "@/components/NoticeMarquee";
 import type { NoticeRecord } from "@/app/actions/commercial";
 import { updateProfileAvatarAction } from "@/app/actions/security";
+import { submitNameCorrectionTicketAction } from "@/app/actions/profile";
 import { performInstantLogout } from "@/lib/logout";
 import { completeLessonAndAwardXpAction } from "@/app/actions/gamification";
 import { getLeagueProgress } from "@/lib/gamification";
@@ -261,7 +262,6 @@ function StudentNavIcon({ id }: { id: StudentNav }) {
 
 export default function StudentLmsClient({
   isAdminPreview,
-  authUserId = "",
   studentId = null,
   studentEmail = "",
   studentName = "MGM Student",
@@ -339,8 +339,10 @@ export default function StudentLmsClient({
     text: string;
   } | null>(null);
 
+  // Student Name Correction Ticket State (Admin Approval Required)
   const [myCorrections, setMyCorrections] =
     useState<CorrectionRequest[]>(initialCorrections);
+  const [showNameTicketForm, setShowNameTicketForm] = useState(false);
   const [requestedName, setRequestedName] = useState("");
   const [issueDetails, setIssueDetails] = useState("");
   const [submittingTicket, setSubmittingTicket] = useState(false);
@@ -354,14 +356,12 @@ export default function StudentLmsClient({
     setTimeout(() => setXpBanner(null), 4000);
   }
 
-  // Keep synced if server props refresh
   useEffect(() => {
     if (initialNotices.length > 0) {
       setLiveNotices(initialNotices);
     }
   }, [initialNotices]);
 
-  // Direct client-side notice loader (bypasses stale caches & join issues)
   const fetchFreshNotices = useCallback(async () => {
     const { data, error } = await supabase
       .from("notices")
@@ -374,7 +374,6 @@ export default function StudentLmsClient({
     }
   }, [supabase]);
 
-  // Fetch on mount, on tab focus, every 30s, and on Supabase Realtime changes
   useEffect(() => {
     fetchFreshNotices();
 
@@ -537,38 +536,30 @@ export default function StudentLmsClient({
     setSubmittingTicket(true);
     setTicketNotice(null);
 
-    const { data, error } = await supabase
-      .from("correction_requests")
-      .insert({
-        student_id: studentId,
-        auth_user_id: authUserId,
-        student_email: studentEmail,
-        current_name: studentName,
-        requested_name: requestedName.trim(),
-        issue_details:
-          issueDetails.trim() || "There is an issue in my naming, please fix.",
-        status: "pending",
-      })
-      .select()
-      .single();
+    const res = await submitNameCorrectionTicketAction({
+      currentName: studentName,
+      requestedName,
+      issueDetails,
+      studentId,
+    });
 
     setSubmittingTicket(false);
 
-    if (error || !data) {
-      setTicketNotice({
-        type: "error",
-        text: error?.message || "Could not submit request. Please try again.",
-      });
+    if (res.error || !res.ticket) {
+      const msg = res.error || "Could not submit request. Please try again.";
+      setTicketNotice({ type: "error", text: msg });
+      notify("error", msg);
       return;
     }
 
-    setMyCorrections((prev) => [data as CorrectionRequest, ...prev]);
+    setMyCorrections((prev) => [res.ticket as CorrectionRequest, ...prev]);
     setRequestedName("");
     setIssueDetails("");
-    setTicketNotice({
-      type: "success",
-      text: "Correction ticket submitted! Admin will review and update your name.",
-    });
+    setShowNameTicketForm(false);
+    const okMsg =
+      "Name correction ticket submitted! Only Admin can review and update your name.";
+    setTicketNotice({ type: "success", text: okMsg });
+    notify("success", okMsg);
   }
 
   async function handleLogout() {
@@ -769,11 +760,11 @@ export default function StudentLmsClient({
       <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-7">
         <div className="mb-5 border-b border-slate-100 pb-4">
           <h2 className="text-base font-bold text-slate-900">
-            Request Name Correction
+            Request Name Correction (Admin Approval Required)
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Notice a spelling mistake in your name on the LMS portal? Submit a
-            ticket below and Admin will fix it.
+            Student names can only be modified by an Administrator. Submit a
+            ticket below and Admin will review and update your name.
           </p>
         </div>
 
@@ -821,6 +812,7 @@ export default function StudentLmsClient({
             <input
               type="text"
               required
+              minLength={2}
               placeholder="Enter your correct full name..."
               value={requestedName}
               onChange={(e) => setRequestedName(e.target.value)}
@@ -1868,7 +1860,7 @@ export default function StudentLmsClient({
 
               <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">
-                  <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
+                  <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
                     <div className="flex items-center gap-2.5">
                       <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-[#2563EB]">
                         <svg
@@ -1891,12 +1883,66 @@ export default function StudentLmsClient({
 
                     <button
                       type="button"
-                      onClick={() => setActiveNav("settings")}
-                      className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                      onClick={() => setShowNameTicketForm((prev) => !prev)}
+                      className="cursor-pointer rounded-xl border border-purple-200 bg-[#F4F0FF] px-3 py-1.5 text-xs font-bold text-[#6D28D9] hover:bg-purple-100"
                     >
-                      Request Name Fix
+                      {showNameTicketForm
+                        ? "Close Ticket Form"
+                        : "Request Name Change"}
                     </button>
                   </div>
+
+                  {/* Inline Name Correction Ticket Form (Admin Approval Required) */}
+                  {showNameTicketForm && (
+                    <form
+                      onSubmit={handleSubmitCorrection}
+                      className="mb-5 space-y-3 rounded-xl border border-purple-200 bg-[#F4F0FF]/50 p-4"
+                    >
+                      <div>
+                        <p className="text-xs font-bold text-[#5B21B6]">
+                          Request Name Correction (Sent to Admin)
+                        </p>
+                        <p className="text-[11px] text-slate-600">
+                          Only Admin can modify student names. Submit your
+                          correct spelling below.
+                        </p>
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        placeholder="Correct full name you want displayed *"
+                        value={requestedName}
+                        onChange={(e) => setRequestedName(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                      />
+                      <textarea
+                        rows={2}
+                        placeholder="Note for Admin (optional)..."
+                        value={issueDetails}
+                        onChange={(e) => setIssueDetails(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#7C3AED]"
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowNameTicketForm(false)}
+                          className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={submittingTicket}
+                          className="cursor-pointer rounded-xl bg-[#7C3AED] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                        >
+                          {submittingTicket
+                            ? "Submitting..."
+                            : "Submit Ticket to Admin"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   {showPhotoUpload && studentId && (
                     <div className="mb-5">
@@ -1987,6 +2033,29 @@ export default function StudentLmsClient({
                       </div>
                     </div>
                   </div>
+
+                  {myCorrections.length > 0 && (
+                    <div className="mt-4 border-t border-slate-100 pt-3">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold text-slate-500 uppercase">
+                          Latest Name Ticket
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-bold uppercase ${
+                            myCorrections[0].status === "completed"
+                              ? "bg-emerald-100 text-emerald-700"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {myCorrections[0].status}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-700">
+                        Requested:{" "}
+                        <strong>{myCorrections[0].requested_name}</strong>
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">

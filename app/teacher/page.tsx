@@ -24,6 +24,7 @@ async function TeacherContent() {
     { data: students },
     { data: myRequests },
     { data: timetable },
+    { data: myCorrections },
     notices,
   ] = await Promise.all([
     supabase.from("profiles").select("role, email").eq("id", user.id).single(),
@@ -55,6 +56,11 @@ async function TeacherContent() {
       .select("*")
       .order("lecture_date", { ascending: true })
       .order("start_time", { ascending: true }),
+    supabase
+      .from("correction_requests")
+      .select("*")
+      .eq("auth_user_id", user.id)
+      .order("created_at", { ascending: false }),
     getNoticesAction(),
   ]);
 
@@ -78,12 +84,18 @@ async function TeacherContent() {
         .limit(30)
     : { data: [] };
 
+  const resolvedTeacherCode =
+    teacherRecord?.teacher_code?.trim() ||
+    (teacherRecord?.id
+      ? `FAC-${teacherRecord.id.slice(0, 6).toUpperCase()}`
+      : "FAC-001");
+
   return (
     <TeacherDashboardClient
       isAdminPreview={role === "admin" || role === "super_admin"}
       authUserId={user.id}
       teacherRecordId={teacherRecord?.id ?? null}
-      teacherCode={teacherRecord?.teacher_code ?? "FAC-001"}
+      teacherCode={resolvedTeacherCode}
       teacherAvatarUrl={teacherRecord?.avatar_url ?? ""}
       teacherPhone={teacherRecord?.phone ?? ""}
       teacherEmail={profile?.email || user.email || ""}
@@ -100,6 +112,7 @@ async function TeacherContent() {
       permissions={permissions}
       mySessions={mySessions ?? []}
       initialNotices={notices}
+      initialCorrections={myCorrections ?? []}
       initialCourses={courses ?? []}
       initialLessons={lessons ?? []}
       initialStudents={students ?? []}

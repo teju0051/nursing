@@ -27,6 +27,11 @@ import BulkStudentImportModule from "@/components/BulkStudentImportModule";
 import WhiteLabelSettingsModule from "@/components/WhiteLabelSettingsModule";
 import type { CollegeSettings, NoticeRecord } from "@/app/actions/commercial";
 import { updateProfileAvatarAction } from "@/app/actions/security";
+import {
+  resolveNameCorrectionAction,
+  updateOwnAdminProfileAction,
+  updateTeacherNameByAdminAction,
+} from "@/app/actions/profile";
 import { performInstantLogout } from "@/lib/logout";
 import { getLeagueProgress } from "@/lib/gamification";
 import {
@@ -45,7 +50,6 @@ import {
   promoteBatchAction,
   rejectAdmissionRequestAction,
   type TeachingAssignment,
-  updateCorrectionStatusAction,
   updateStudentAccountAction,
 } from "./actions";
 
@@ -554,10 +558,30 @@ export default function AdminDashboardClient({
     id: string;
   } | null>(null);
 
+  // Admin / Super Admin Own Profile State (Direct Self-Edit Without Permission Gate)
+  const defaultAdminName =
+    myAdminRecord?.full_name ||
+    (adminRole === "super_admin"
+      ? `${collegeSettings.short_name} Super Admin`
+      : `${collegeSettings.short_name} Administrator`);
+
+  const [adminRecordId, setAdminRecordId] = useState<string | null>(
+    myAdminRecord?.id ?? null,
+  );
+  const [adminDisplayName, setAdminDisplayName] = useState(defaultAdminName);
+  const [adminPhone, setAdminPhone] = useState(myAdminRecord?.phone || "");
   const [adminAvatarUrl, setAdminAvatarUrl] = useState(
     myAdminRecord?.avatar_url || "",
   );
   const [showProfilePhotoUpload, setShowProfilePhotoUpload] = useState(false);
+
+  const [isEditingAdminProfile, setIsEditingAdminProfile] = useState(false);
+  const [editAdminNameInput, setEditAdminNameInput] =
+    useState(defaultAdminName);
+  const [editAdminPhoneInput, setEditAdminPhoneInput] = useState(
+    myAdminRecord?.phone || "",
+  );
+  const [savingAdminProfile, setSavingAdminProfile] = useState(false);
 
   const [search] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
@@ -644,6 +668,14 @@ export default function AdminDashboardClient({
   >("active");
   const [savingEdit, setSavingEdit] = useState(false);
 
+  // Direct Edit Faculty Name Modal State (Admin / Super Admin Only)
+  const [editingTeacher, setEditingTeacher] = useState<TeacherRecord | null>(
+    null,
+  );
+  const [editTeacherFullName, setEditTeacherFullName] = useState("");
+  const [editTeacherDisplayName, setEditTeacherDisplayName] = useState("");
+  const [savingTeacherEdit, setSavingTeacherEdit] = useState(false);
+
   // New Faculty Form + Multi-Class/Dept/Year/Subject Assignments
   const [staffFullName, setStaffFullName] = useState("");
   const [staffDisplayName, setStaffDisplayName] = useState("");
@@ -689,14 +721,40 @@ export default function AdminDashboardClient({
 
   async function handleAdminPhotoSave(url: string) {
     setAdminAvatarUrl(url);
-    if (!myAdminRecord?.id) return;
-    const res = await updateProfileAvatarAction("admin", myAdminRecord.id, url);
+    if (!adminRecordId) return;
+    const res = await updateProfileAvatarAction("admin", adminRecordId, url);
     if (res.error) {
       notify("error", res.error);
     } else {
       setShowProfilePhotoUpload(false);
       notify("success", "Profile photograph updated.");
     }
+  }
+
+  async function handleSaveOwnAdminProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editAdminNameInput.trim()) return;
+    setSavingAdminProfile(true);
+
+    const res = await updateOwnAdminProfileAction({
+      fullName: editAdminNameInput,
+      phone: editAdminPhoneInput,
+    });
+
+    setSavingAdminProfile(false);
+    if (res.error) {
+      notify("error", res.error);
+      return;
+    }
+
+    if (res.fullName) setAdminDisplayName(res.fullName);
+    if (typeof res.phone === "string") setAdminPhone(res.phone);
+    if (res.adminId) setAdminRecordId(res.adminId);
+    setIsEditingAdminProfile(false);
+    notify(
+      "success",
+      "Your administrator name and contact details are updated.",
+    );
   }
 
   function handleStudentNameChange(val: string) {
@@ -796,6 +854,44 @@ export default function AdminDashboardClient({
     );
     setEditingStudent(null);
     notify("success", `Updated record for ${editFullName}.`);
+  }
+
+  function openTeacherEditModal(t: TeacherRecord) {
+    setEditingTeacher(t);
+    setEditTeacherFullName(t.full_name);
+    setEditTeacherDisplayName(t.display_name || t.full_name);
+  }
+
+  async function handleSaveTeacherNameEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingTeacher) return;
+    setSavingTeacherEdit(true);
+
+    const res = await updateTeacherNameByAdminAction({
+      teacherId: editingTeacher.id,
+      fullName: editTeacherFullName,
+      displayName: editTeacherDisplayName,
+    });
+
+    setSavingTeacherEdit(false);
+    if (res.error || !res.teacher) {
+      notify("error", res.error || "Could not update faculty name.");
+      return;
+    }
+
+    setTeachers((prev) =>
+      prev.map((t) =>
+        t.id === editingTeacher.id
+          ? {
+              ...t,
+              full_name: res.teacher!.full_name,
+              display_name: res.teacher!.display_name,
+            }
+          : t,
+      ),
+    );
+    setEditingTeacher(null);
+    notify("success", `Updated faculty name to ${res.teacher.full_name}.`);
   }
 
   async function handlePromoteBatch() {
@@ -947,12 +1043,10 @@ export default function AdminDashboardClient({
     nextStatus: "pending" | "completed",
     applyName: boolean,
   ) {
-    const res = await updateCorrectionStatusAction(
+    const res = await resolveNameCorrectionAction(
       req.id,
       nextStatus,
-      applyName
-        ? { studentId: req.student_id, requestedName: req.requested_name }
-        : undefined,
+      applyName,
     );
 
     if (res.error || !res.request) {
@@ -965,12 +1059,35 @@ export default function AdminDashboardClient({
         c.id === req.id ? (res.request as CorrectionRequest) : c,
       ),
     );
+
     if (res.updatedStudent) {
-      const updated = res.updatedStudent as StudentRecord;
       setStudents((prev) =>
-        prev.map((s) => (s.id === updated.id ? updated : s)),
+        prev.map((s) =>
+          s.id === res.updatedStudent!.id
+            ? {
+                ...s,
+                full_name: res.updatedStudent!.full_name,
+                display_name: res.updatedStudent!.display_name,
+              }
+            : s,
+        ),
       );
     }
+
+    if (res.updatedTeacher) {
+      setTeachers((prev) =>
+        prev.map((t) =>
+          t.id === res.updatedTeacher!.id
+            ? {
+                ...t,
+                full_name: res.updatedTeacher!.full_name,
+                display_name: res.updatedTeacher!.display_name,
+              }
+            : t,
+        ),
+      );
+    }
+
     notify(
       "success",
       applyName
@@ -1294,11 +1411,6 @@ export default function AdminDashboardClient({
     () => RBAC_MODULES.filter((m) => effectivePerms[m.id]?.can_view),
     [effectivePerms],
   );
-  const adminDisplayName =
-    myAdminRecord?.full_name ||
-    (adminRole === "super_admin"
-      ? `${collegeSettings.short_name} Super Admin`
-      : `${collegeSettings.short_name} Administrator`);
   const adminInitials = adminDisplayName
     .split(/\s+/)
     .map((w) => w[0])
@@ -1309,6 +1421,18 @@ export default function AdminDashboardClient({
   const adminCreatedDate = myAdminRecord?.created_at
     ? new Date(myAdminRecord.created_at).toLocaleDateString("en-GB")
     : "10/12/2026";
+
+  // Helper to identify whether a name correction ticket came from Faculty or Student
+  function isTeacherTicket(req: CorrectionRequest): boolean {
+    if (req.student_id) return false;
+    if ((req.issue_details || "").startsWith("[Faculty")) return true;
+    const emailLower = (req.student_email || "").toLowerCase();
+    return teachers.some(
+      (t) =>
+        (req.auth_user_id && t.auth_user_id === req.auth_user_id) ||
+        (emailLower && t.assigned_email.toLowerCase() === emailLower),
+    );
+  }
 
   const sidebarItems: SidebarNavItem[] = [
     { id: "dashboard", label: "Dashboard", icon: <NavIcon id="dashboard" /> },
@@ -1573,8 +1697,8 @@ export default function AdminDashboardClient({
                 )}
               </div>
               <div className="hidden sm:block">
-                <p className="text-xs font-bold text-slate-900">
-                  {adminRole === "super_admin" ? "Super Admin" : "Admin"}
+                <p className="max-w-[140px] truncate text-xs font-bold text-slate-900">
+                  {adminDisplayName}
                 </p>
                 <p className="max-w-[140px] truncate text-[11px] text-slate-500">
                   {adminEmail}
@@ -1949,7 +2073,7 @@ export default function AdminDashboardClient({
                 </button>
               </div>
 
-              {/* Middle Grid: Personal Info + Assigned Permissions */}
+              {/* Middle Grid: Personal Info (Inline Self-Edit) + Assigned Permissions */}
               <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-5">
                   <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-3">
@@ -1963,12 +2087,70 @@ export default function AdminDashboardClient({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setSection("settings")}
+                      onClick={() => {
+                        setEditAdminNameInput(adminDisplayName);
+                        setEditAdminPhoneInput(adminPhone);
+                        setIsEditingAdminProfile((prev) => !prev);
+                      }}
                       className="cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-[#2563EB] hover:bg-blue-50"
                     >
-                      Edit
+                      {isEditingAdminProfile ? "Cancel" : "Edit Name"}
                     </button>
                   </div>
+
+                  {isEditingAdminProfile && (
+                    <form
+                      onSubmit={handleSaveOwnAdminProfile}
+                      className="mb-5 space-y-3 rounded-xl border border-purple-200 bg-[#F4F0FF]/50 p-4"
+                    >
+                      <div>
+                        <label className="mb-1 block text-xs font-bold text-slate-700">
+                          Full Name *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          minLength={2}
+                          value={editAdminNameInput}
+                          onChange={(e) =>
+                            setEditAdminNameInput(e.target.value)
+                          }
+                          placeholder="Enter your display name..."
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-bold text-slate-700">
+                          Contact Number
+                        </label>
+                        <input
+                          type="tel"
+                          value={editAdminPhoneInput}
+                          onChange={(e) =>
+                            setEditAdminPhoneInput(e.target.value)
+                          }
+                          placeholder="e.g., 9876543210"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                        />
+                      </div>
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingAdminProfile(false)}
+                          className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingAdminProfile}
+                          className="cursor-pointer rounded-xl bg-[#7C3AED] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                        >
+                          {savingAdminProfile ? "Saving..." : "Save Changes"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
                     <div className="flex flex-col items-center gap-2">
@@ -1983,7 +2165,7 @@ export default function AdminDashboardClient({
                           adminInitials
                         )}
                       </div>
-                      {myAdminRecord?.id && (
+                      {adminRecordId && (
                         <button
                           type="button"
                           onClick={() =>
@@ -2029,7 +2211,7 @@ export default function AdminDashboardClient({
                             Contact Number
                           </span>
                           <span className="font-semibold text-slate-800">
-                            {myAdminRecord?.phone || "—"}
+                            {adminPhone || "—"}
                           </span>
                         </div>
                         <div className="flex justify-between gap-2">
@@ -2044,7 +2226,7 @@ export default function AdminDashboardClient({
                     </div>
                   </div>
 
-                  {showProfilePhotoUpload && myAdminRecord?.id && (
+                  {showProfilePhotoUpload && adminRecordId && (
                     <div className="mt-4 border-t border-slate-100 pt-4">
                       <ImageUploadField
                         label="Upload New Photograph"
@@ -2249,9 +2431,7 @@ export default function AdminDashboardClient({
             </div>
           )}
 
-          {/* =========================================================
-              NEW COMMERCIAL TABS: NOTICES, BULK IMPORT, BRANDING
-          ========================================================= */}
+          {/* COMMERCIAL TABS: NOTICES, BULK IMPORT, BRANDING */}
           {section === "notices" && (
             <NoticeBoardModule
               role={adminRole === "super_admin" ? "super_admin" : "admin"}
@@ -2278,9 +2458,7 @@ export default function AdminDashboardClient({
             />
           )}
 
-          {/* =========================================================
-              TAB 1: DASHBOARD
-          ========================================================= */}
+          {/* TAB 1: DASHBOARD */}
           {section === "dashboard" && (
             <div className="space-y-6">
               <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -2672,7 +2850,7 @@ export default function AdminDashboardClient({
                         Pending Tickets &amp; Requests
                       </h2>
                       <p className="text-xs text-slate-500">
-                        Name fixes &amp; teacher student requests
+                        Student &amp; faculty name fixes + admission requests
                       </p>
                     </div>
                     <button
@@ -2723,6 +2901,7 @@ export default function AdminDashboardClient({
                               </span>
                             </p>
                             <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                              {isTeacherTicket(req) ? "Faculty" : "Student"} •{" "}
                               {req.student_email}
                             </p>
                           </div>
@@ -3505,7 +3684,7 @@ export default function AdminDashboardClient({
                               )}
                             </td>
                             <td className="px-4 py-3 text-right">
-                              <div className="inline-flex items-center gap-3">
+                              <div className="inline-flex items-center gap-2">
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -3514,6 +3693,13 @@ export default function AdminDashboardClient({
                                   className="cursor-pointer rounded-lg bg-[#F4F0FF] px-2.5 py-1 text-xs font-bold text-[#6D28D9]"
                                 >
                                   Profile
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openTeacherEditModal(t)}
+                                  className="cursor-pointer rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                                >
+                                  Edit Name
                                 </button>
                                 {effectivePerms.faculty.can_delete && (
                                   <button
@@ -3619,11 +3805,12 @@ export default function AdminDashboardClient({
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-base font-bold text-slate-900">
-                      Student Name Correction Tickets (
+                      Student &amp; Faculty Name Correction Tickets (
                       {filteredCorrections.length})
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Submitted by students from their Settings page.
+                      Only Administrators can approve and apply name changes for
+                      students and faculty.
                     </p>
                   </div>
 
@@ -3651,38 +3838,51 @@ export default function AdminDashboardClient({
                   </p>
                 ) : (
                   <div className="space-y-3">
-                    {filteredCorrections.map((req) => (
-                      <div
-                        key={req.id}
-                        className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 p-4"
-                      >
-                        <div>
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                              req.status === "pending"
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-emerald-100 text-emerald-800"
-                            }`}
-                          >
-                            {req.status}
-                          </span>
-                          <p className="mt-1.5 text-sm font-bold text-slate-900">
-                            {req.current_name} →{" "}
-                            <span className="text-[#6D28D9]">
-                              {req.requested_name}
-                            </span>
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            {req.student_email}
-                            {req.issue_details ? ` • ${req.issue_details}` : ""}
-                          </p>
-                        </div>
+                    {filteredCorrections.map((req) => {
+                      const fromFaculty = isTeacherTicket(req);
+                      return (
+                        <div
+                          key={req.id}
+                          className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 p-4"
+                        >
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                                  req.status === "pending"
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-emerald-100 text-emerald-800"
+                                }`}
+                              >
+                                {req.status}
+                              </span>
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                                  fromFaculty
+                                    ? "bg-blue-100 text-blue-800"
+                                    : "bg-purple-100 text-[#6D28D9]"
+                                }`}
+                              >
+                                {fromFaculty ? "Faculty" : "Student"}
+                              </span>
+                            </div>
+                            <p className="mt-1.5 text-sm font-bold text-slate-900">
+                              {req.current_name} →{" "}
+                              <span className="text-[#6D28D9]">
+                                {req.requested_name}
+                              </span>
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              {req.student_email}
+                              {req.issue_details
+                                ? ` • ${req.issue_details}`
+                                : ""}
+                            </p>
+                          </div>
 
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          {req.status === "pending" &&
-                          effectivePerms.corrections.can_approve ? (
-                            <>
-                              {req.student_id && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {req.status === "pending" ? (
+                              <>
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -3692,40 +3892,39 @@ export default function AdminDashboardClient({
                                       true,
                                     )
                                   }
-                                  className="cursor-pointer rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white"
+                                  className="cursor-pointer rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
                                 >
                                   Apply Name &amp; Complete
                                 </button>
-                              )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleCorrectionAction(
+                                      req,
+                                      "completed",
+                                      false,
+                                    )
+                                  }
+                                  className="cursor-pointer rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-700"
+                                >
+                                  Mark Completed
+                                </button>
+                              </>
+                            ) : (
                               <button
                                 type="button"
                                 onClick={() =>
-                                  handleCorrectionAction(
-                                    req,
-                                    "completed",
-                                    false,
-                                  )
+                                  handleCorrectionAction(req, "pending", false)
                                 }
-                                className="cursor-pointer rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-700"
+                                className="cursor-pointer rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600"
                               >
-                                Mark Completed
+                                Reopen
                               </button>
-                            </>
-                          ) : req.status === "completed" &&
-                            effectivePerms.corrections.can_edit ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleCorrectionAction(req, "pending", false)
-                              }
-                              className="cursor-pointer rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600"
-                            >
-                              Reopen
-                            </button>
-                          ) : null}
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -3757,7 +3956,7 @@ export default function AdminDashboardClient({
                   <select
                     value={subjectDept}
                     onChange={(e) => setSubjectDept(e.target.value)}
-                    className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900"
+                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900"
                   >
                     {NURSING_DEPARTMENTS.map((d) => (
                       <option key={d} value={d}>
@@ -3768,7 +3967,7 @@ export default function AdminDashboardClient({
                   <select
                     value={subjectYear}
                     onChange={(e) => setSubjectYear(e.target.value)}
-                    className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900"
+                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900"
                   >
                     {SUBJECT_YEARS.map((y) => (
                       <option key={y} value={y}>
@@ -4060,19 +4259,73 @@ export default function AdminDashboardClient({
           )}
 
           {section === "settings" && (
-            <AccountSettingsPanel
-              role={adminRole}
-              recordId={myAdminRecord?.id ?? null}
-              fullName={adminDisplayName}
-              email={adminEmail}
-              phone={myAdminRecord?.phone}
-              codeOrClass={adminCode}
-              avatarUrl={adminAvatarUrl}
-              permissions={effectivePerms}
-              mySessions={myAdminSessions}
-              onAvatarUpdated={(url) => setAdminAvatarUrl(url)}
-              onNotify={notify}
-            />
+            <div className="space-y-6">
+              {/* Direct Name & Contact Edit Card for Admin / Super Admin */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+                <div className="mb-4 border-b border-slate-100 pb-3">
+                  <h2 className="text-base font-bold text-slate-900">
+                    Update Administrator Name &amp; Contact
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Administrators and Super Administrators can update their
+                    display name directly without approval.
+                  </p>
+                </div>
+                <form
+                  onSubmit={handleSaveOwnAdminProfile}
+                  className="grid grid-cols-1 items-end gap-4 md:grid-cols-3"
+                >
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                      Full Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      value={editAdminNameInput}
+                      onChange={(e) => setEditAdminNameInput(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                      Contact Number
+                    </label>
+                    <input
+                      type="tel"
+                      value={editAdminPhoneInput}
+                      onChange={(e) => setEditAdminPhoneInput(e.target.value)}
+                      placeholder="e.g., 9876543210"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                    />
+                  </div>
+                  <div>
+                    <button
+                      type="submit"
+                      disabled={savingAdminProfile}
+                      className="min-h-[42px] w-full cursor-pointer rounded-xl bg-[#7C3AED] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                    >
+                      {savingAdminProfile ? "Saving..." : "Save Name & Contact"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <AccountSettingsPanel
+                role={adminRole}
+                recordId={adminRecordId}
+                fullName={adminDisplayName}
+                email={adminEmail}
+                phone={adminPhone}
+                codeOrClass={adminCode}
+                avatarUrl={adminAvatarUrl}
+                permissions={effectivePerms}
+                mySessions={myAdminSessions}
+                onAvatarUpdated={(url) => setAdminAvatarUrl(url)}
+                onNotify={notify}
+              />
+            </div>
           )}
         </main>
 
@@ -4106,6 +4359,7 @@ export default function AdminDashboardClient({
         onClose={() => setStaffModal(null)}
       />
 
+      {/* EDIT STUDENT MODAL */}
       {editingStudent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
@@ -4267,6 +4521,78 @@ export default function AdminDashboardClient({
                   className="cursor-pointer rounded-xl bg-[#7C3AED] px-5 py-2 text-xs font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
                 >
                   {savingEdit ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT FACULTY NAME MODAL (ADMIN / SUPER ADMIN ONLY) */}
+      {editingTeacher && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Edit Faculty Name
+                </h2>
+                <p className="font-mono text-xs text-[#6D28D9]">
+                  {editingTeacher.assigned_email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingTeacher(null)}
+                className="cursor-pointer rounded-lg px-2.5 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveTeacherNameEdit} className="space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Official Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  value={editTeacherFullName}
+                  onChange={(e) => setEditTeacherFullName(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Portal Display Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  value={editTeacherDisplayName}
+                  onChange={(e) => setEditTeacherDisplayName(e.target.value)}
+                  className="w-full rounded-xl border border-purple-300 bg-[#F4F0FF]/50 px-3.5 py-2 text-sm font-semibold text-[#5B21B6] outline-none focus:border-[#7C3AED]"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingTeacher(null)}
+                  className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingTeacherEdit}
+                  className="cursor-pointer rounded-xl bg-[#7C3AED] px-5 py-2 text-xs font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                >
+                  {savingTeacherEdit ? "Saving..." : "Save Faculty Name"}
                 </button>
               </div>
             </form>

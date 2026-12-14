@@ -15,6 +15,7 @@ import NoticeBoardModule from "@/components/NoticeBoardModule";
 import NoticeMarquee from "@/components/NoticeMarquee";
 import type { NoticeRecord } from "@/app/actions/commercial";
 import { updateProfileAvatarAction } from "@/app/actions/security";
+import { submitNameCorrectionTicketAction } from "@/app/actions/profile";
 import { performInstantLogout } from "@/lib/logout";
 import { getLeagueProgress } from "@/lib/gamification";
 import {
@@ -74,6 +75,15 @@ type AdmissionRequest = {
   batch: string;
   notes: string;
   status: "pending" | "approved" | "rejected";
+  created_at: string;
+};
+
+type CorrectionRequest = {
+  id: string;
+  current_name: string;
+  requested_name: string;
+  issue_details: string;
+  status: "pending" | "completed";
   created_at: string;
 };
 
@@ -328,6 +338,7 @@ export default function TeacherDashboardClient({
   permissions,
   mySessions = [],
   initialNotices = [],
+  initialCorrections = [],
   initialCourses,
   initialLessons,
   initialStudents = [],
@@ -348,6 +359,7 @@ export default function TeacherDashboardClient({
   permissions?: EffectivePermissionMap;
   mySessions?: UserSessionRecord[];
   initialNotices?: NoticeRecord[];
+  initialCorrections?: CorrectionRequest[];
   initialCourses: Course[];
   initialLessons: Lesson[];
   initialStudents?: StudentRecord[];
@@ -361,6 +373,18 @@ export default function TeacherDashboardClient({
   const [section, setSection] = useState<TeacherSection>("dashboard");
   const [profileSubTab, setProfileSubTab] = useState<ProfileSubTab>("overview");
   const [showPhotoUpload, setShowPhotoUpload] = useState(false);
+
+  // Faculty Name Correction Ticket State (Only Admin can apply name changes)
+  const [myCorrections, setMyCorrections] =
+    useState<CorrectionRequest[]>(initialCorrections);
+  const [showNameTicketForm, setShowNameTicketForm] = useState(false);
+  const [requestedName, setRequestedName] = useState("");
+  const [issueDetails, setIssueDetails] = useState("");
+  const [submittingTicket, setSubmittingTicket] = useState(false);
+  const [ticketNotice, setTicketNotice] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -418,14 +442,12 @@ export default function TeacherDashboardClient({
     setTimeout(() => setBanner(null), 4500);
   }
 
-  // Keep synced if server props refresh
   useEffect(() => {
     if (initialNotices.length > 0) {
       setLiveNotices(initialNotices);
     }
   }, [initialNotices]);
 
-  // Direct client-side notice loader (bypasses stale caches)
   const fetchFreshNotices = useCallback(async () => {
     const { data, error } = await supabase
       .from("notices")
@@ -438,7 +460,6 @@ export default function TeacherDashboardClient({
     }
   }, [supabase]);
 
-  // Fetch on mount, on tab focus, every 30s, and on Supabase Realtime changes
   useEffect(() => {
     fetchFreshNotices();
 
@@ -485,6 +506,37 @@ export default function TeacherDashboardClient({
     } else {
       notify("success", "Profile photograph updated.");
     }
+  }
+
+  async function handleSubmitNameTicket(e: React.FormEvent) {
+    e.preventDefault();
+    if (!requestedName.trim()) return;
+    setSubmittingTicket(true);
+    setTicketNotice(null);
+
+    const res = await submitNameCorrectionTicketAction({
+      currentName: teacherName,
+      requestedName,
+      issueDetails,
+    });
+
+    setSubmittingTicket(false);
+
+    if (res.error || !res.ticket) {
+      const msg = res.error || "Could not submit name change ticket.";
+      setTicketNotice({ type: "error", text: msg });
+      notify("error", msg);
+      return;
+    }
+
+    setMyCorrections((prev) => [res.ticket as CorrectionRequest, ...prev]);
+    setRequestedName("");
+    setIssueDetails("");
+    setShowNameTicketForm(false);
+    const okMsg =
+      "Name correction ticket submitted! Only Admin can review and update your name.";
+    setTicketNotice({ type: "success", text: okMsg });
+    notify("success", okMsg);
   }
 
   async function handleSubmitStudentRequest(e: React.FormEvent) {
@@ -674,6 +726,142 @@ export default function TeacherDashboardClient({
       subjects: info.titles.join(", "),
     }));
   }, [teacherAssignedClasses, courses]);
+
+  const nameCorrectionBlock = (
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-7">
+        <div className="mb-5 border-b border-slate-100 pb-4">
+          <h2 className="text-base font-bold text-slate-900">
+            Request Name Correction (Admin Approval Required)
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Faculty display names can only be modified by an Administrator.
+            Submit a ticket below and Admin will update your profile.
+          </p>
+        </div>
+
+        {ticketNotice && (
+          <div
+            className={`mb-4 rounded-xl px-4 py-3 text-xs font-semibold text-white ${
+              ticketNotice.type === "success" ? "bg-emerald-600" : "bg-red-600"
+            }`}
+          >
+            {ticketNotice.text}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmitNameTicket} className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                Current Display Name
+              </label>
+              <input
+                type="text"
+                disabled
+                value={teacherName}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium text-slate-600"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                Assigned Email ID
+              </label>
+              <input
+                type="text"
+                disabled
+                value={teacherEmail}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-xs text-slate-600"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-bold text-slate-700">
+              Correct Name You Want Displayed *
+            </label>
+            <input
+              type="text"
+              required
+              minLength={2}
+              placeholder="e.g., Prof. Swati Khedekar"
+              value={requestedName}
+              onChange={(e) => setRequestedName(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-bold text-slate-700">
+              Reason / Note to Admin (Optional)
+            </label>
+            <textarea
+              rows={3}
+              placeholder="e.g., Please update my title/spelling on the faculty portal."
+              value={issueDetails}
+              onChange={(e) => setIssueDetails(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#7C3AED]"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={submittingTicket}
+            className="min-h-[44px] cursor-pointer rounded-xl bg-[#7C3AED] px-6 py-3 text-sm font-bold text-white transition hover:bg-[#6D28D9] disabled:opacity-50"
+          >
+            {submittingTicket
+              ? "Submitting Ticket..."
+              : "Submit Name Change Ticket"}
+          </button>
+        </form>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-5">
+        <h2 className="text-base font-bold text-slate-900">
+          My Name Correction Tickets ({myCorrections.length})
+        </h2>
+        <p className="mb-4 text-xs text-slate-500">
+          Track whether Admin has approved and applied your name update.
+        </p>
+
+        {myCorrections.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+            You haven&apos;t submitted any name correction tickets yet.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {myCorrections.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-xl border border-slate-200 p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900">
+                    Requested: {item.requested_name}
+                  </span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                      item.status === "completed"
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "bg-amber-100 text-amber-800"
+                    }`}
+                  >
+                    {item.status}
+                  </span>
+                </div>
+                {item.issue_details && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    {item.issue_details}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 
   const sidebarItems: SidebarNavItem[] = [
     {
@@ -1275,7 +1463,7 @@ export default function TeacherDashboardClient({
                     { id: "overview", label: "Profile" },
                     { id: "workload", label: "Academic Workload" },
                     { id: "activity", label: "Activity & Devices" },
-                    { id: "settings", label: "Security & Settings" },
+                    { id: "settings", label: "Security & Name Ticket" },
                   ] as const
                 ).map((t) => (
                   <button
@@ -1297,7 +1485,7 @@ export default function TeacherDashboardClient({
                 <div className="space-y-6">
                   <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
                     <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">
-                      <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
+                      <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
                         <div>
                           <h2 className="text-base font-bold text-slate-900">
                             Personal Information
@@ -1306,16 +1494,81 @@ export default function TeacherDashboardClient({
                             Faculty credentials and official contact details
                           </p>
                         </div>
-                        {teacherRecordId && (
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setShowPhotoUpload((p) => !p)}
-                            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                            onClick={() =>
+                              setShowNameTicketForm((prev) => !prev)
+                            }
+                            className="cursor-pointer rounded-xl border border-purple-200 bg-[#F4F0FF] px-3 py-1.5 text-xs font-bold text-[#6D28D9] hover:bg-purple-100"
                           >
-                            {showPhotoUpload ? "Close Photo" : "Change Photo"}
+                            {showNameTicketForm
+                              ? "Close Ticket Form"
+                              : "Request Name Change"}
                           </button>
-                        )}
+                          {teacherRecordId && (
+                            <button
+                              type="button"
+                              onClick={() => setShowPhotoUpload((p) => !p)}
+                              className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                            >
+                              {showPhotoUpload ? "Close Photo" : "Change Photo"}
+                            </button>
+                          )}
+                        </div>
                       </div>
+
+                      {/* Inline Ticket Form (Submit Directly Without Leaving Profile) */}
+                      {showNameTicketForm && (
+                        <form
+                          onSubmit={handleSubmitNameTicket}
+                          className="mb-5 space-y-3 rounded-xl border border-purple-200 bg-[#F4F0FF]/50 p-4"
+                        >
+                          <div>
+                            <p className="text-xs font-bold text-[#5B21B6]">
+                              Request Name Change (Sent to Admin)
+                            </p>
+                            <p className="text-[11px] text-slate-600">
+                              Only Admin can modify faculty names. Submit your
+                              requested spelling below.
+                            </p>
+                          </div>
+                          <input
+                            type="text"
+                            required
+                            minLength={2}
+                            placeholder="Correct full name you want displayed *"
+                            value={requestedName}
+                            onChange={(e) => setRequestedName(e.target.value)}
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                          />
+                          <textarea
+                            rows={2}
+                            placeholder="Note for Admin (optional)..."
+                            value={issueDetails}
+                            onChange={(e) => setIssueDetails(e.target.value)}
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#7C3AED]"
+                          />
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowNameTicketForm(false)}
+                              className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={submittingTicket}
+                              className="cursor-pointer rounded-xl bg-[#7C3AED] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                            >
+                              {submittingTicket
+                                ? "Submitting..."
+                                : "Submit Ticket to Admin"}
+                            </button>
+                          </div>
+                        </form>
+                      )}
 
                       {showPhotoUpload && teacherRecordId && (
                         <div className="mb-5">
@@ -1388,6 +1641,29 @@ export default function TeacherDashboardClient({
                           </div>
                         </div>
                       </div>
+
+                      {myCorrections.length > 0 && (
+                        <div className="mt-4 border-t border-slate-100 pt-3">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-bold text-slate-500 uppercase">
+                              Latest Name Ticket
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 font-bold uppercase ${
+                                myCorrections[0].status === "completed"
+                                  ? "bg-emerald-100 text-emerald-700"
+                                  : "bg-amber-100 text-amber-800"
+                              }`}
+                            >
+                              {myCorrections[0].status}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs text-slate-700">
+                            Requested:{" "}
+                            <strong>{myCorrections[0].requested_name}</strong>
+                          </p>
+                        </div>
+                      )}
                     </div>
 
                     <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">
@@ -1646,6 +1922,7 @@ export default function TeacherDashboardClient({
                   mySessions={mySessions}
                   onAvatarUpdated={(url) => setAvatarUrl(url)}
                   onNotify={notify}
+                  extraSection={nameCorrectionBlock}
                 />
               )}
             </div>
@@ -2079,6 +2356,7 @@ export default function TeacherDashboardClient({
               mySessions={mySessions}
               onAvatarUpdated={(url) => setAvatarUrl(url)}
               onNotify={notify}
+              extraSection={nameCorrectionBlock}
             />
           )}
         </main>
