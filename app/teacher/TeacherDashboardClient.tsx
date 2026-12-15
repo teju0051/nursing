@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import NursingLoader from "@/components/NursingLoader";
 import AppSidebar, { type SidebarNavItem } from "@/components/AppSidebar";
 import TimetableModule from "@/components/TimetableModule";
+import ExamMasterModule from "@/components/ExamMasterModule";
 import StudentProfileModal from "@/components/StudentProfileModal";
 import SessionGuard from "@/components/SessionGuard";
 import GlobalSearchBar from "@/components/GlobalSearchBar";
@@ -19,7 +20,6 @@ import { updateProfileAvatarAction } from "@/app/actions/security";
 import { submitNameCorrectionTicketAction } from "@/app/actions/profile";
 import { performInstantLogout } from "@/lib/logout";
 import { getLeagueProgress } from "@/lib/gamification";
-import ExamMasterModule from "@/components/ExamMasterModule";
 import {
   fullPermissionMap,
   type EffectivePermissionMap,
@@ -129,6 +129,8 @@ const NURSING_DEPARTMENTS = [
   "Obstetrics & Gynecology",
   "Pediatric Nursing",
   "Community Health Nursing",
+  "Anatomy & Physiology",
+  "Pharmacology",
 ];
 
 const ACADEMIC_YEARS = ["1st Year", "2nd Year", "3rd Year", "4th Year"];
@@ -145,29 +147,155 @@ const BATCH_PRESETS = [
 const MATERIAL_TYPES: {
   value: Lesson["content_type"];
   label: string;
+  subtitle: string;
+  titlePlaceholder: string;
+  urlLabel: string;
   urlPlaceholder: string;
+  notesPlaceholder: string;
+  iconBg: string;
+  iconText: string;
+  activeBorder: string;
+  activeBg: string;
+  badgeCls: string;
 }[] = [
   {
     value: "video",
     label: "Video Lecture",
-    urlPlaceholder: "https://youtu.be/...",
+    subtitle: "YouTube, Drive or MP4 class recording",
+    titlePlaceholder: "e.g., Vital Signs & Patient Assessment Demo",
+    urlLabel: "Video Link (YouTube / Google Drive / MP4)",
+    urlPlaceholder: "https://youtu.be/... or https://drive.google.com/...",
+    notesPlaceholder:
+      "Key timestamps, instructions, or summary for students...",
+    iconBg: "bg-purple-100",
+    iconText: "text-[#7C3AED]",
+    activeBorder: "border-[#7C3AED]",
+    activeBg: "bg-[#F4F0FF]",
+    badgeCls: "bg-purple-100 text-[#6D28D9]",
   },
   {
     value: "pdf",
     label: "PDF / Slides",
-    urlPlaceholder: "https://drive.google.com/file/d/...",
+    subtitle: "Lecture PPTs, handouts & reference charts",
+    titlePlaceholder: "e.g., Unit 2 Pharmacology Drug Chart (PDF)",
+    urlLabel: "PDF / Google Drive Share Link",
+    urlPlaceholder: "https://drive.google.com/file/d/.../view",
+    notesPlaceholder: "Important chapters or reading instructions...",
+    iconBg: "bg-orange-100",
+    iconText: "text-orange-600",
+    activeBorder: "border-orange-500",
+    activeBg: "bg-orange-50",
+    badgeCls: "bg-orange-100 text-orange-700",
   },
   {
     value: "case_study",
     label: "Clinical Case",
-    urlPlaceholder: "Optional link...",
+    subtitle: "Ward scenarios, care plans & nursing diagnosis",
+    titlePlaceholder: "e.g., Post-Op ICU Fluid Balance Case Study",
+    urlLabel: "Reference Chart / Attachment Link (Optional)",
+    urlPlaceholder: "Optional Google Drive link or reference image URL...",
+    notesPlaceholder:
+      "Write patient history, vitals, clinical observations, and questions for students...",
+    iconBg: "bg-blue-100",
+    iconText: "text-[#2563EB]",
+    activeBorder: "border-[#2563EB]",
+    activeBg: "bg-blue-50",
+    badgeCls: "bg-blue-100 text-[#1D4ED8]",
   },
   {
     value: "notes",
     label: "Written Notes",
+    subtitle: "Exam key points, definitions & ward checklists",
+    titlePlaceholder: "e.g., Infection Control & Hand Hygiene Checklist",
+    urlLabel: "Extra Reference Link (Optional)",
     urlPlaceholder: "Optional link...",
+    notesPlaceholder:
+      "Type or paste complete study notes, bullet points, or exam revision material...",
+    iconBg: "bg-emerald-100",
+    iconText: "text-emerald-700",
+    activeBorder: "border-emerald-600",
+    activeBg: "bg-emerald-50",
+    badgeCls: "bg-emerald-100 text-emerald-800",
   },
 ];
+
+function MaterialTypeIcon({
+  type,
+  className = "h-6 w-6",
+}: {
+  type: Lesson["content_type"];
+  className?: string;
+}) {
+  switch (type) {
+    case "video":
+      return (
+        <svg
+          className={className}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="2" y="4" width="20" height="16" rx="3" />
+          <polygon
+            points="10 8.5 16 12 10 15.5 10 8.5"
+            fill="currentColor"
+            stroke="none"
+          />
+        </svg>
+      );
+    case "pdf":
+      return (
+        <svg
+          className={className}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="8" y1="13" x2="16" y2="13" />
+          <line x1="8" y1="17" x2="13" y2="17" />
+        </svg>
+      );
+    case "case_study":
+      return (
+        <svg
+          className={className}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z" />
+          <path d="M12 8v8" />
+          <path d="M8 12h8" />
+        </svg>
+      );
+    case "notes":
+      return (
+        <svg
+          className={className}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+        </svg>
+      );
+  }
+}
 
 function normalizeCompare(value?: string | null): string {
   return (value || "")
@@ -241,6 +369,21 @@ function TeacherNavIcon({ id }: { id: TeacherSection }) {
           <line x1="16" y1="2" x2="16" y2="6" />
           <line x1="8" y1="2" x2="8" y2="6" />
           <line x1="3" y1="10" x2="21" y2="10" />
+        </svg>
+      );
+    case "exam_master":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M9 11l3 3L22 4" />
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
         </svg>
       );
     case "all_students":
@@ -321,21 +464,6 @@ function TeacherNavIcon({ id }: { id: TeacherSection }) {
         >
           <circle cx="12" cy="12" r="3" />
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-        </svg>
-      );
-    case "exam_master":
-      return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M9 11l3 3L22 4" />
-          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
         </svg>
       );
   }
@@ -468,18 +596,39 @@ export default function TeacherDashboardClient({
   const [reqNotes, setReqNotes] = useState("");
   const [submittingReq, setSubmittingReq] = useState(false);
 
-  // Subject & Material Forms
+  // Create Subject Form
   const [subjectTitle, setSubjectTitle] = useState("");
   const [subjectDept, setSubjectDept] = useState(NURSING_DEPARTMENTS[0]);
   const [subjectYear, setSubjectYear] = useState(SUBJECT_YEARS[0]);
   const [savingSubject, setSavingSubject] = useState(false);
 
-  const [materialType, setMaterialType] =
-    useState<Lesson["content_type"]>("video");
+  // Edit Subject Modal State
+  const [editingSubject, setEditingSubject] = useState<Course | null>(null);
+  const [editSubjectTitle, setEditSubjectTitle] = useState("");
+  const [editSubjectDept, setEditSubjectDept] = useState(
+    NURSING_DEPARTMENTS[0],
+  );
+  const [editSubjectYear, setEditSubjectYear] = useState(SUBJECT_YEARS[0]);
+  const [editSubjectPublished, setEditSubjectPublished] = useState(true);
+  const [updatingSubject, setUpdatingSubject] = useState(false);
+
+  // Upload Study Material (Step 1: Choose Big Icon Card -> Step 2: Reveal Form)
+  const [materialType, setMaterialType] = useState<
+    Lesson["content_type"] | null
+  >(null);
   const [materialTitle, setMaterialTitle] = useState("");
   const [materialUrl, setMaterialUrl] = useState("");
   const [materialNotes, setMaterialNotes] = useState("");
   const [savingMaterial, setSavingMaterial] = useState(false);
+
+  // Edit Material Modal State
+  const [editingMaterial, setEditingMaterial] = useState<Lesson | null>(null);
+  const [editMaterialType, setEditMaterialType] =
+    useState<Lesson["content_type"]>("video");
+  const [editMaterialTitle, setEditMaterialTitle] = useState("");
+  const [editMaterialUrl, setEditMaterialUrl] = useState("");
+  const [editMaterialNotes, setEditMaterialNotes] = useState("");
+  const [updatingMaterial, setUpdatingMaterial] = useState(false);
 
   const [banner, setBanner] = useState<{
     type: "success" | "error";
@@ -625,6 +774,7 @@ export default function TeacherDashboardClient({
     notify("success", "Request sent to Admin for verification!");
   }
 
+  // SUBJECT CRUD (Create, Edit, Toggle Visibility, Delete)
   async function handleCreateSubject(e: React.FormEvent) {
     e.preventDefault();
     if (!subjectTitle.trim()) return;
@@ -644,19 +794,118 @@ export default function TeacherDashboardClient({
 
     setSavingSubject(false);
     if (error || !data) {
-      notify("error", "Could not create subject.");
+      notify("error", error?.message || "Could not create subject.");
       return;
     }
     setCourses((prev) => [data, ...prev]);
     setSelectedCourseId(data.id);
     setSubjectTitle("");
     setSection("materials");
-    notify("success", `"${data.title}" created!`);
+    notify("success", `"${data.title}" created! Pick a material type below.`);
   }
 
+  function openEditSubjectModal(course: Course) {
+    setEditingSubject(course);
+    setEditSubjectTitle(course.title);
+    setEditSubjectDept(course.category);
+    setEditSubjectYear(course.academic_year);
+    setEditSubjectPublished(course.is_published);
+  }
+
+  async function handleUpdateSubject(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingSubject || !editSubjectTitle.trim()) return;
+    setUpdatingSubject(true);
+
+    const { data, error } = await supabase
+      .from("courses")
+      .update({
+        title: editSubjectTitle.trim(),
+        category: editSubjectDept,
+        academic_year: editSubjectYear,
+        is_published: editSubjectPublished,
+      })
+      .eq("id", editingSubject.id)
+      .select()
+      .single();
+
+    setUpdatingSubject(false);
+    if (error || !data) {
+      notify(
+        "error",
+        error?.message ||
+          "Could not update subject. Ensure teacher update policy is enabled.",
+      );
+      return;
+    }
+
+    setCourses((prev) =>
+      prev.map((c) => (c.id === editingSubject.id ? (data as Course) : c)),
+    );
+    setEditingSubject(null);
+    notify("success", `Updated subject "${data.title}".`);
+  }
+
+  async function handleToggleSubjectVisibility(course: Course) {
+    const nextVisible = !course.is_published;
+    const { error } = await supabase
+      .from("courses")
+      .update({ is_published: nextVisible })
+      .eq("id", course.id);
+
+    if (error) {
+      notify("error", error.message || "Could not update subject visibility.");
+      return;
+    }
+    setCourses((prev) =>
+      prev.map((c) =>
+        c.id === course.id ? { ...c, is_published: nextVisible } : c,
+      ),
+    );
+    notify(
+      "success",
+      nextVisible
+        ? `"${course.title}" is now visible to students.`
+        : `"${course.title}" hidden from students.`,
+    );
+  }
+
+  async function handleDeleteSubject(course: Course) {
+    if (
+      !window.confirm(
+        `Delete subject "${course.title}" and all its uploaded study materials?`,
+      )
+    ) {
+      return;
+    }
+
+    const { error } = await supabase
+      .from("courses")
+      .delete()
+      .eq("id", course.id);
+
+    if (error) {
+      notify(
+        "error",
+        error.message ||
+          "Could not delete subject. Ensure teacher delete policy is enabled.",
+      );
+      return;
+    }
+
+    const remaining = courses.filter((c) => c.id !== course.id);
+    setCourses(remaining);
+    setLessons((prev) => prev.filter((l) => l.course_id !== course.id));
+    if (selectedCourseId === course.id) {
+      setSelectedCourseId(remaining[0]?.id ?? "");
+    }
+    notify("success", `"${course.title}" deleted.`);
+  }
+
+  // STUDY MATERIAL CRUD (Create, Edit, Delete)
   async function handleAddMaterial(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedCourseId || !materialTitle.trim()) return;
+    if (!selectedCourseId || !materialType || !materialTitle.trim()) return;
     setSavingMaterial(true);
 
     const existingCount = lessons.filter(
@@ -678,14 +927,74 @@ export default function TeacherDashboardClient({
 
     setSavingMaterial(false);
     if (error || !data) {
-      notify("error", "Could not save study material.");
+      notify("error", error?.message || "Could not save study material.");
       return;
     }
     setLessons((prev) => [...prev, data]);
     setMaterialTitle("");
     setMaterialUrl("");
     setMaterialNotes("");
-    notify("success", `"${data.title}" added!`);
+    notify("success", `"${data.title}" added to ${activeSubject?.title}!`);
+  }
+
+  function openEditMaterialModal(item: Lesson) {
+    setEditingMaterial(item);
+    setEditMaterialType(item.content_type);
+    setEditMaterialTitle(item.title);
+    setEditMaterialUrl(item.resource_url || "");
+    setEditMaterialNotes(item.content_body || "");
+  }
+
+  async function handleUpdateMaterial(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingMaterial || !editMaterialTitle.trim()) return;
+    setUpdatingMaterial(true);
+
+    const { data, error } = await supabase
+      .from("lessons")
+      .update({
+        content_type: editMaterialType,
+        title: editMaterialTitle.trim(),
+        resource_url: editMaterialUrl.trim(),
+        content_body: editMaterialNotes.trim(),
+      })
+      .eq("id", editingMaterial.id)
+      .select()
+      .single();
+
+    setUpdatingMaterial(false);
+    if (error || !data) {
+      notify(
+        "error",
+        error?.message ||
+          "Could not update study material. Ensure teacher update policy is enabled.",
+      );
+      return;
+    }
+
+    setLessons((prev) =>
+      prev.map((l) => (l.id === editingMaterial.id ? (data as Lesson) : l)),
+    );
+    setEditingMaterial(null);
+    notify("success", `Updated "${data.title}".`);
+  }
+
+  async function handleDeleteMaterial(item: Lesson) {
+    if (!window.confirm(`Delete "${item.title}" from this subject?`)) return;
+
+    const { error } = await supabase.from("lessons").delete().eq("id", item.id);
+
+    if (error) {
+      notify(
+        "error",
+        error.message ||
+          "Could not delete material. Ensure teacher delete policy is enabled.",
+      );
+      return;
+    }
+
+    setLessons((prev) => prev.filter((l) => l.id !== item.id));
+    notify("success", `"${item.title}" deleted.`);
   }
 
   // Notices meant for Faculty (shown ONLY in the red/white Dashboard marquee)
@@ -738,7 +1047,10 @@ export default function TeacherDashboardClient({
     (l) => l.course_id === selectedCourseId,
   );
   const selectedTypeConfig =
-    MATERIAL_TYPES.find((m) => m.value === materialType) || MATERIAL_TYPES[0];
+    MATERIAL_TYPES.find((m) => m.value === materialType) || null;
+  const editTypeConfig =
+    MATERIAL_TYPES.find((m) => m.value === editMaterialType) ||
+    MATERIAL_TYPES[0];
   const initials = (teacherName || "FM").slice(0, 2).toUpperCase();
 
   const latestSession = mySessions[0] ?? null;
@@ -935,6 +1247,11 @@ export default function TeacherDashboardClient({
       icon: <TeacherNavIcon id="timetable" />,
       count: initialTimetable.length,
     },
+    {
+      id: "exam_master",
+      label: "Exam Master",
+      icon: <TeacherNavIcon id="exam_master" />,
+    },
     ...(effectivePerms.students.can_view
       ? [
           {
@@ -952,17 +1269,11 @@ export default function TeacherDashboardClient({
       count: courses.length,
     },
     {
-      id: "exam_master",
-      label: "Exam Master",
-      icon: <TeacherNavIcon id="exam_master" />,
-    },
-    {
       id: "materials",
       label: "Study Material",
       icon: <TeacherNavIcon id="materials" />,
       count: lessons.length,
     },
-
     {
       id: "request_student",
       label: "Add New Student",
@@ -1155,7 +1466,7 @@ export default function TeacherDashboardClient({
           </div>
         </header>
 
-        {/* RED/WHITE SCROLLING NOTICE MARQUEE   DASHBOARD ONLY (LIVE SYNCED) */}
+        {/* RED/WHITE SCROLLING NOTICE MARQUEE — DASHBOARD ONLY (LIVE SYNCED) */}
         {section === "dashboard" && (
           <NoticeMarquee notices={teacherMarqueeNotices} label="NOTICE" />
         )}
@@ -1186,8 +1497,8 @@ export default function TeacherDashboardClient({
                   Welcome Back, {teacherName}
                 </h1>
                 <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-                  MGM Nursing Faculty Portal confirm lectures, track students,
-                  publish notices, and share study materials.
+                  MGM Nursing Faculty Portal — confirm lectures, track students,
+                  publish notices, and manage study materials.
                 </p>
               </div>
 
@@ -1600,7 +1911,6 @@ export default function TeacherDashboardClient({
                         </div>
                       </div>
 
-                      {/* Inline Ticket Form (Submit Directly Without Leaving Profile) */}
                       {showNameTicketForm && (
                         <form
                           onSubmit={handleSubmitNameTicket}
@@ -1709,7 +2019,7 @@ export default function TeacherDashboardClient({
                                 Contact Number
                               </p>
                               <p className="mt-0.5 font-semibold text-slate-800">
-                                {teacherPhone || " "}
+                                {teacherPhone || "—"}
                               </p>
                             </div>
                             <div>
@@ -2029,7 +2339,8 @@ export default function TeacherDashboardClient({
               onNotify={notify}
             />
           )}
-          {/* EXAM MASTER */}
+
+          {/* TAB 5: EXAM MASTER */}
           {section === "exam_master" && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
@@ -2054,7 +2365,7 @@ export default function TeacherDashboardClient({
             </div>
           )}
 
-          {/* TAB 5: ALL STUDENTS */}
+          {/* TAB 6: ALL STUDENTS */}
           {section === "all_students" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <div className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 pb-4">
@@ -2169,7 +2480,7 @@ export default function TeacherDashboardClient({
             </div>
           )}
 
-          {/* TAB 6: REQUEST NEW STUDENT */}
+          {/* TAB 7: REQUEST NEW STUDENT */}
           {section === "request_student" && (
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
               <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-7">
@@ -2286,12 +2597,21 @@ export default function TeacherDashboardClient({
             </div>
           )}
 
-          {/* TAB 7: SUBJECTS */}
+          {/* TAB 8: SUBJECTS (CREATE, EDIT, HIDE/SHOW, DELETE) */}
           {section === "subjects" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
-              <h2 className="mb-4 text-base font-bold text-slate-900">
-                Subjects ({courses.length})
-              </h2>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Subjects &amp; Modules ({courses.length})
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Add new subjects, edit names/years, hide drafts, or remove
+                    accidental subjects anytime.
+                  </p>
+                </div>
+              </div>
+
               {effectivePerms.courses.can_create && (
                 <form
                   onSubmit={handleCreateSubject}
@@ -2303,12 +2623,12 @@ export default function TeacherDashboardClient({
                     placeholder="New subject name..."
                     value={subjectTitle}
                     onChange={(e) => setSubjectTitle(e.target.value)}
-                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#7C3AED]"
                   />
                   <select
                     value={subjectDept}
                     onChange={(e) => setSubjectDept(e.target.value)}
-                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
                   >
                     {NURSING_DEPARTMENTS.map((d) => (
                       <option key={d} value={d}>
@@ -2319,7 +2639,7 @@ export default function TeacherDashboardClient({
                   <select
                     value={subjectYear}
                     onChange={(e) => setSubjectYear(e.target.value)}
-                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
                   >
                     {SUBJECT_YEARS.map((y) => (
                       <option key={y} value={y}>
@@ -2330,125 +2650,424 @@ export default function TeacherDashboardClient({
                   <button
                     type="submit"
                     disabled={savingSubject}
-                    className="cursor-pointer rounded-xl bg-[#7C3AED] px-4 py-2 text-sm font-bold text-white"
+                    className="cursor-pointer rounded-xl bg-[#7C3AED] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
                   >
                     {savingSubject ? "Saving..." : "+ Add Subject"}
                   </button>
                 </form>
               )}
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                {courses.map((c) => (
-                  <div
-                    key={c.id}
-                    onClick={() => {
-                      setSelectedCourseId(c.id);
-                      setSection("materials");
-                    }}
-                    className="cursor-pointer rounded-xl border border-slate-200 p-4 hover:border-[#7C3AED]"
-                  >
-                    <p className="font-bold text-slate-900">{c.title}</p>
-                    <p className="text-xs text-slate-500">
-                      {c.category} • {c.academic_year}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
-          {/* TAB 8: STUDY MATERIALS */}
-          {section === "materials" && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-bold text-slate-900">
-                  Upload Study Materials
-                </h2>
-                <select
-                  value={selectedCourseId}
-                  onChange={(e) => setSelectedCourseId(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
-                >
-                  {courses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      Subject: {c.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {effectivePerms.materials.can_create && (
-                <>
-                  <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {MATERIAL_TYPES.map((m) => (
-                      <button
-                        key={m.value}
-                        type="button"
-                        onClick={() => setMaterialType(m.value)}
-                        className={`cursor-pointer rounded-xl border py-2.5 text-xs font-bold ${
-                          materialType === m.value
-                            ? "border-[#7C3AED] bg-[#F4F0FF] text-[#5B21B6]"
-                            : "border-slate-200 text-slate-700"
+              {courses.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+                  No subjects added yet. Create your first subject above.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {courses.map((c) => {
+                    const itemCount = lessons.filter(
+                      (l) => l.course_id === c.id,
+                    ).length;
+                    const isSelected = c.id === selectedCourseId;
+                    return (
+                      <div
+                        key={c.id}
+                        className={`flex flex-col justify-between rounded-2xl border p-4 transition ${
+                          isSelected
+                            ? "border-[#7C3AED] bg-[#F4F0FF]/40"
+                            : "border-slate-200 bg-white hover:border-slate-300"
                         }`}
                       >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
-                  <form onSubmit={handleAddMaterial} className="space-y-3">
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                      <input
-                        type="text"
-                        required
-                        disabled={!selectedCourseId}
-                        placeholder="Title..."
-                        value={materialTitle}
-                        onChange={(e) => setMaterialTitle(e.target.value)}
-                        className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
-                      />
-                      <input
-                        type="url"
-                        disabled={!selectedCourseId}
-                        placeholder={selectedTypeConfig.urlPlaceholder}
-                        value={materialUrl}
-                        onChange={(e) => setMaterialUrl(e.target.value)}
-                        className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
-                      />
-                    </div>
-                    <textarea
-                      rows={3}
-                      disabled={!selectedCourseId}
-                      placeholder="Notes or case details..."
-                      value={materialNotes}
-                      onChange={(e) => setMaterialNotes(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"
-                    />
-                    <button
-                      type="submit"
-                      disabled={savingMaterial || !selectedCourseId}
-                      className="min-h-[44px] cursor-pointer rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-bold text-white"
-                    >
-                      {savingMaterial
-                        ? "Saving..."
-                        : `+ Add to ${activeSubject?.title || "Subject"}`}
-                    </button>
-                  </form>
-                </>
-              )}
-              {activeSubject && (
-                <div className="mt-5 space-y-2 border-t border-slate-100 pt-4">
-                  {activeMaterials.map((item, idx) => (
-                    <div
-                      key={item.id}
-                      className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
-                    >
-                      <strong>{idx + 1}.</strong> {item.title}
-                    </div>
-                  ))}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-slate-900">
+                              {c.title}
+                            </p>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              {c.category} • {c.academic_year}
+                            </p>
+                            <p className="mt-1 text-[11px] font-semibold text-[#6D28D9]">
+                              {itemCount}{" "}
+                              {itemCount === 1 ? "material" : "materials"}
+                            </p>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                              c.is_published
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {c.is_published ? "Live" : "Hidden"}
+                          </span>
+                        </div>
+
+                        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedCourseId(c.id);
+                              setSection("materials");
+                            }}
+                            className="cursor-pointer rounded-lg bg-[#7C3AED] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#6D28D9]"
+                          >
+                            + Materials
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditSubjectModal(c)}
+                            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSubjectVisibility(c)}
+                            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                          >
+                            {c.is_published ? "Hide" : "Show"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSubject(c)}
+                            className="ml-auto cursor-pointer rounded-lg px-2 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
           )}
 
-          {/* TAB 9: SETTINGS */}
+          {/* TAB 9: STUDY MATERIALS (4 BIG ICON CARDS + PROGRESSIVE FORM + EDIT/DELETE) */}
+          {section === "materials" && (
+            <div className="space-y-6">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+                {/* Header + Subject Picker */}
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900">
+                      Upload Study Materials
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Step 1: Select a subject and tap one of the 4 material
+                      cards below.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={selectedCourseId}
+                      onChange={(e) => setSelectedCourseId(e.target.value)}
+                      className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-900 outline-none focus:border-[#7C3AED]"
+                    >
+                      {courses.length === 0 ? (
+                        <option value="">Create a subject first</option>
+                      ) : (
+                        courses.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            Subject: {c.title}
+                          </option>
+                        ))
+                      )}
+                    </select>
+
+                    {courses.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSection("subjects")}
+                        className="cursor-pointer rounded-xl bg-[#7C3AED] px-3.5 py-2.5 text-xs font-bold text-white hover:bg-[#6D28D9]"
+                      >
+                        + Create Subject
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* STEP 1: 4 BIG ICON BUTTON CARDS */}
+                {effectivePerms.materials.can_create && (
+                  <>
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+                      {MATERIAL_TYPES.map((m) => {
+                        const isSelected = materialType === m.value;
+                        return (
+                          <button
+                            key={m.value}
+                            type="button"
+                            disabled={!selectedCourseId}
+                            onClick={() => setMaterialType(m.value)}
+                            className={`group relative flex cursor-pointer flex-col items-start gap-3 rounded-2xl border-2 p-5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                              isSelected
+                                ? `${m.activeBorder} ${m.activeBg}`
+                                : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70"
+                            }`}
+                          >
+                            <div className="flex w-full items-center justify-between">
+                              <div
+                                className={`flex h-12 w-12 items-center justify-center rounded-2xl ${m.iconBg} ${m.iconText}`}
+                              >
+                                <MaterialTypeIcon
+                                  type={m.value}
+                                  className="h-6 w-6"
+                                />
+                              </div>
+
+                              <span
+                                className={`flex h-6 w-6 items-center justify-center rounded-full border text-xs font-bold ${
+                                  isSelected
+                                    ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                                    : "border-slate-300 bg-white text-transparent"
+                                }`}
+                              >
+                                ✓
+                              </span>
+                            </div>
+
+                            <div>
+                              <p className="text-base font-extrabold text-slate-900">
+                                {m.label}
+                              </p>
+                              <p className="mt-0.5 text-xs leading-snug text-slate-500">
+                                {m.subtitle}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* STEP 2: REVEALED FORM AFTER CHOOSING ONE OF THE 4 CARDS */}
+                    {!selectedTypeConfig ? (
+                      <div className="mt-5 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-6 text-center">
+                        <p className="text-sm font-bold text-slate-700">
+                          Choose one of the 4 cards above to open the upload
+                          form
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Once selected, you can enter the Title, Link, and
+                          Notes for{" "}
+                          <strong>
+                            {activeSubject?.title || "your selected subject"}
+                          </strong>
+                          .
+                        </p>
+                      </div>
+                    ) : (
+                      <form
+                        onSubmit={handleAddMaterial}
+                        className="mt-5 space-y-4 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={`flex h-9 w-9 items-center justify-center rounded-xl ${selectedTypeConfig.iconBg} ${selectedTypeConfig.iconText}`}
+                            >
+                              <MaterialTypeIcon
+                                type={selectedTypeConfig.value}
+                                className="h-5 w-5"
+                              />
+                            </span>
+                            <div>
+                              <p className="text-sm font-bold text-slate-900">
+                                Add {selectedTypeConfig.label} to{" "}
+                                <span className="text-[#6D28D9]">
+                                  {activeSubject?.title || "Subject"}
+                                </span>
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                Step 2: Fill in the details below and click Add.
+                              </p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setMaterialType(null)}
+                            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                          >
+                            Change Type
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                          <div>
+                            <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                              Title for Students *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              disabled={!selectedCourseId}
+                              placeholder={selectedTypeConfig.titlePlaceholder}
+                              value={materialTitle}
+                              onChange={(e) => setMaterialTitle(e.target.value)}
+                              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                              {selectedTypeConfig.urlLabel}
+                            </label>
+                            <input
+                              type="url"
+                              disabled={!selectedCourseId}
+                              placeholder={selectedTypeConfig.urlPlaceholder}
+                              value={materialUrl}
+                              onChange={(e) => setMaterialUrl(e.target.value)}
+                              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                            Notes / Instructions / Case Details
+                          </label>
+                          <textarea
+                            rows={4}
+                            disabled={!selectedCourseId}
+                            placeholder={selectedTypeConfig.notesPlaceholder}
+                            value={materialNotes}
+                            onChange={(e) => setMaterialNotes(e.target.value)}
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3">
+                          <button
+                            type="submit"
+                            disabled={savingMaterial || !selectedCourseId}
+                            className="min-h-[44px] cursor-pointer rounded-xl bg-[#2563EB] px-6 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50"
+                          >
+                            {savingMaterial
+                              ? "Saving..."
+                              : `+ Add ${selectedTypeConfig.label} to ${activeSubject?.title || "Subject"}`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMaterialTitle("");
+                              setMaterialUrl("");
+                              setMaterialNotes("");
+                            }}
+                            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                          >
+                            Clear Fields
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {/* UPLOADED MATERIALS LIST WITH EDIT & DELETE */}
+              {activeSubject && (
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900">
+                        Uploaded Materials in “{activeSubject.title}” (
+                        {activeMaterials.length})
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Edit titles, links, or notes anytime, or delete
+                        accidental uploads immediately.
+                      </p>
+                    </div>
+                  </div>
+
+                  {activeMaterials.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+                      No study materials uploaded in this subject yet.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {activeMaterials.map((item, idx) => {
+                        const typeCfg =
+                          MATERIAL_TYPES.find(
+                            (m) => m.value === item.content_type,
+                          ) || MATERIAL_TYPES[0];
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center"
+                          >
+                            <div className="flex min-w-0 items-start gap-3">
+                              <div
+                                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${typeCfg.iconBg} ${typeCfg.iconText}`}
+                              >
+                                <MaterialTypeIcon
+                                  type={item.content_type}
+                                  className="h-5 w-5"
+                                />
+                              </div>
+
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-xs font-bold text-slate-400">
+                                    #{idx + 1}
+                                  </span>
+                                  <p className="truncate text-sm font-bold text-slate-900">
+                                    {item.title}
+                                  </p>
+                                  <span
+                                    className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${typeCfg.badgeCls}`}
+                                  >
+                                    {typeCfg.label}
+                                  </span>
+                                </div>
+
+                                {item.resource_url && (
+                                  <a
+                                    href={item.resource_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="mt-0.5 block max-w-md truncate font-mono text-[11px] font-semibold text-[#2563EB] hover:underline"
+                                  >
+                                    {item.resource_url}
+                                  </a>
+                                )}
+
+                                {item.content_body && (
+                                  <p className="mt-1 line-clamp-2 text-xs text-slate-500">
+                                    {item.content_body}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
+                              <button
+                                type="button"
+                                onClick={() => openEditMaterialModal(item)}
+                                className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteMaterial(item)}
+                                className="cursor-pointer rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 10: SETTINGS */}
           {section === "settings" && (
             <AccountSettingsPanel
               role="teacher"
@@ -2503,6 +3122,224 @@ export default function TeacherDashboardClient({
         onClose={() => setProfileStudentId(null)}
         onXpUpdated={() => router.refresh()}
       />
+
+      {/* EDIT SUBJECT MODAL */}
+      {editingSubject && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Edit Subject
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Update subject title, department, year, or student visibility.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingSubject(null)}
+                className="cursor-pointer rounded-lg px-2.5 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateSubject} className="space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Subject Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editSubjectTitle}
+                  onChange={(e) => setEditSubjectTitle(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    Department / Course
+                  </label>
+                  <select
+                    value={editSubjectDept}
+                    onChange={(e) => setEditSubjectDept(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-900"
+                  >
+                    {NURSING_DEPARTMENTS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    Academic Year
+                  </label>
+                  <select
+                    value={editSubjectYear}
+                    onChange={(e) => setEditSubjectYear(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-900"
+                  >
+                    {SUBJECT_YEARS.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                <span className="text-xs font-bold text-slate-700">
+                  Visible to Students
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setEditSubjectPublished((p) => !p)}
+                  className={`cursor-pointer rounded-full px-3 py-1 text-xs font-bold ${
+                    editSubjectPublished
+                      ? "bg-emerald-600 text-white"
+                      : "bg-slate-300 text-slate-700"
+                  }`}
+                >
+                  {editSubjectPublished ? "Live" : "Hidden"}
+                </button>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingSubject(null)}
+                  className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={updatingSubject}
+                  className="cursor-pointer rounded-xl bg-[#7C3AED] px-5 py-2 text-xs font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                >
+                  {updatingSubject ? "Saving..." : "Save Subject"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT STUDY MATERIAL MODAL */}
+      {editingMaterial && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Edit Study Material
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Update material type, title, link, or notes for students.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingMaterial(null)}
+                className="cursor-pointer rounded-lg px-2.5 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateMaterial} className="space-y-4">
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                  Material Type
+                </label>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {MATERIAL_TYPES.map((m) => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => setEditMaterialType(m.value)}
+                      className={`flex cursor-pointer flex-col items-center gap-1 rounded-xl border p-2.5 text-center text-[11px] font-bold transition ${
+                        editMaterialType === m.value
+                          ? `${m.activeBorder} ${m.activeBg} text-slate-900`
+                          : "border-slate-200 bg-white text-slate-600"
+                      }`}
+                    >
+                      <span className={m.iconText}>
+                        <MaterialTypeIcon type={m.value} className="h-4 w-4" />
+                      </span>
+                      <span>{m.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Title *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editMaterialTitle}
+                  onChange={(e) => setEditMaterialTitle(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  {editTypeConfig.urlLabel}
+                </label>
+                <input
+                  type="url"
+                  placeholder={editTypeConfig.urlPlaceholder}
+                  value={editMaterialUrl}
+                  onChange={(e) => setEditMaterialUrl(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Notes / Instructions / Case Details
+                </label>
+                <textarea
+                  rows={4}
+                  placeholder={editTypeConfig.notesPlaceholder}
+                  value={editMaterialNotes}
+                  onChange={(e) => setEditMaterialNotes(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingMaterial(null)}
+                  className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={updatingMaterial}
+                  className="cursor-pointer rounded-xl bg-[#7C3AED] px-5 py-2 text-xs font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                >
+                  {updatingMaterial ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

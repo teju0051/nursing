@@ -10,8 +10,13 @@ const defaultUrl = process.env.VERCEL_URL
 
 export const metadata: Metadata = {
   metadataBase: new URL(defaultUrl),
-  title: "MGM Nursing ",
-  description: "Academic ERP & LMS by Zen-Tech India",
+  title: "MGM Nursing LMS & ERP",
+  description: "Academic ERP and Nursing Learning Management System",
+  icons: {
+    icon: "https://mgmmcha.org/images/logos/mgmlogo.png",
+    shortcut: "https://mgmmcha.org/images/logos/mgmlogo.png",
+    apple: "https://mgmmcha.org/images/logos/mgmlogo.png",
+  },
 };
 
 const geistSans = Geist({
