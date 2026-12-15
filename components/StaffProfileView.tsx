@@ -16,16 +16,16 @@ type TeachingAssignment = {
 type StaffInnerTab = "profile" | "access" | "activity" | "security";
 
 function formatDate(dateStr?: string | null) {
-  if (!dateStr) return "—";
+  if (!dateStr) return " ";
   const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return "—";
+  if (Number.isNaN(d.getTime())) return " ";
   return d.toLocaleDateString("en-GB");
 }
 
 function formatDateTime(dateStr?: string | null) {
-  if (!dateStr) return "—";
+  if (!dateStr) return " ";
   const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return "—";
+  if (Number.isNaN(d.getTime())) return " ";
   return d.toLocaleString("en-GB", {
     day: "2-digit",
     month: "2-digit",
@@ -724,7 +724,7 @@ export default function StaffProfileView({
                         Contact Number
                       </dt>
                       <dd className="font-semibold text-slate-800">
-                        {phone || "—"}
+                        {phone || " "}
                       </dd>
                     </div>
                     {!isAdminRole && (
@@ -919,7 +919,7 @@ export default function StaffProfileView({
                   <div className="flex justify-between gap-2">
                     <dt className="text-slate-400">Session ID</dt>
                     <dd className="font-mono font-semibold text-[#6D28D9]">
-                      {latestSession?.session_id || "—"}
+                      {latestSession?.session_id || " "}
                     </dd>
                   </div>
                 </dl>

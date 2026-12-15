@@ -151,7 +151,7 @@ export default function AccountSettingsPanel({
               <div>
                 <p className="font-semibold text-slate-400">ID / Class Info</p>
                 <p className="mt-0.5 font-semibold text-slate-800">
-                  {codeOrClass || phone || "—"}
+                  {codeOrClass || phone || " "}
                 </p>
               </div>
             </div>
@@ -275,7 +275,7 @@ export default function AccountSettingsPanel({
                           Sign Out Device
                         </button>
                       ) : (
-                        <span className="text-[11px] text-slate-400">—</span>
+                        <span className="text-[11px] text-slate-400"> </span>
                       )}
                     </td>
                   </tr>
@@ -286,7 +286,7 @@ export default function AccountSettingsPanel({
         )}
       </div>
 
-      {/* Row 3: My Assigned Module Permissions — ADMIN & SUPER ADMIN ONLY */}
+      {/* Row 3: My Assigned Module Permissions   ADMIN & SUPER ADMIN ONLY */}
       {isAdminViewer && permissions && (
         <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
           <h2 className="mb-3 text-base font-bold text-slate-900">

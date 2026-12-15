@@ -19,6 +19,7 @@ import { updateProfileAvatarAction } from "@/app/actions/security";
 import { submitNameCorrectionTicketAction } from "@/app/actions/profile";
 import { performInstantLogout } from "@/lib/logout";
 import { getLeagueProgress } from "@/lib/gamification";
+import ExamMasterModule from "@/components/ExamMasterModule";
 import {
   fullPermissionMap,
   type EffectivePermissionMap,
@@ -99,6 +100,7 @@ type TeacherSection =
   | "profile"
   | "notices"
   | "timetable"
+  | "exam_master"
   | "all_students"
   | "subjects"
   | "materials"
@@ -319,6 +321,21 @@ function TeacherNavIcon({ id }: { id: TeacherSection }) {
         >
           <circle cx="12" cy="12" r="3" />
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      );
+    case "exam_master":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M9 11l3 3L22 4" />
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
         </svg>
       );
   }
@@ -935,11 +952,17 @@ export default function TeacherDashboardClient({
       count: courses.length,
     },
     {
+      id: "exam_master",
+      label: "Exam Master",
+      icon: <TeacherNavIcon id="exam_master" />,
+    },
+    {
       id: "materials",
       label: "Study Material",
       icon: <TeacherNavIcon id="materials" />,
       count: lessons.length,
     },
+
     {
       id: "request_student",
       label: "Add New Student",
@@ -1132,7 +1155,7 @@ export default function TeacherDashboardClient({
           </div>
         </header>
 
-        {/* RED/WHITE SCROLLING NOTICE MARQUEE — DASHBOARD ONLY (LIVE SYNCED) */}
+        {/* RED/WHITE SCROLLING NOTICE MARQUEE   DASHBOARD ONLY (LIVE SYNCED) */}
         {section === "dashboard" && (
           <NoticeMarquee notices={teacherMarqueeNotices} label="NOTICE" />
         )}
@@ -1163,7 +1186,7 @@ export default function TeacherDashboardClient({
                   Welcome Back, {teacherName}
                 </h1>
                 <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-                  MGM Nursing Faculty Portal — confirm lectures, track students,
+                  MGM Nursing Faculty Portal confirm lectures, track students,
                   publish notices, and share study materials.
                 </p>
               </div>
@@ -1686,7 +1709,7 @@ export default function TeacherDashboardClient({
                                 Contact Number
                               </p>
                               <p className="mt-0.5 font-semibold text-slate-800">
-                                {teacherPhone || "—"}
+                                {teacherPhone || " "}
                               </p>
                             </div>
                             <div>
@@ -2005,6 +2028,30 @@ export default function TeacherDashboardClient({
               initialEntries={initialTimetable}
               onNotify={notify}
             />
+          )}
+          {/* EXAM MASTER */}
+          {section === "exam_master" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
+                    Exam Master
+                  </h1>
+                  <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+                    Create, preview, and publish online exams in 5 minutes using
+                    Excel.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSection("dashboard")}
+                  className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold whitespace-nowrap text-slate-700 hover:bg-slate-100"
+                >
+                  ← Back to Dashboard
+                </button>
+              </div>
+              <ExamMasterModule role="teacher" />
+            </div>
           )}
 
           {/* TAB 5: ALL STUDENTS */}

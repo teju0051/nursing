@@ -6,16 +6,16 @@ import { updateProfileAvatarAction } from "@/app/actions/security";
 import type { UserSessionRecord } from "./SessionsModule";
 
 function formatDate(dateStr?: string | null) {
-  if (!dateStr) return "—";
+  if (!dateStr) return " ";
   const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return "—";
+  if (Number.isNaN(d.getTime())) return " ";
   return d.toLocaleDateString("en-GB");
 }
 
 function formatDateTime(dateStr?: string | null) {
-  if (!dateStr) return "—";
+  if (!dateStr) return " ";
   const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return "—";
+  if (Number.isNaN(d.getTime())) return " ";
   return d.toLocaleString("en-GB", {
     day: "2-digit",
     month: "short",
@@ -649,7 +649,7 @@ export default function StudentProfileView({
               </div>
               <div className="flex items-center justify-between gap-2 py-2">
                 <dt className="text-slate-400">Contact Number</dt>
-                <dd className="font-semibold text-slate-800">{phone || "—"}</dd>
+                <dd className="font-semibold text-slate-800">{phone || " "}</dd>
               </div>
               <div className="flex items-center justify-between gap-2 py-2">
                 <dt className="text-slate-400">Joined On</dt>

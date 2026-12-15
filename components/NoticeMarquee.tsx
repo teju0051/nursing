@@ -63,7 +63,7 @@ export default function NoticeMarquee({
               <strong className="font-extrabold">{notice.title}:</strong>
               <span className="font-medium text-white/95">{notice.body}</span>
               <span className="text-[11px] text-red-100">
-                — {notice.author_name}
+                {notice.author_name}
               </span>
               <span className="mx-3 opacity-60">•</span>
             </span>

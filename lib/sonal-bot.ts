@@ -88,7 +88,7 @@ const ADMIN_INTENTS: SonalIntent[] = [
       "phone",
     ],
     answer:
-      "You can change your own name anytime—no approval is needed.\n\n1. Click **My Profile** on the left menu.\n2. Click **Edit Name** inside the Personal Information box.\n3. Type your new name or phone number and click **Save Changes**.\n\nTo change your picture, click **Change Photo** under your photo.",
+      "You can change your own name anytime no approval is needed.\n\n1. Click **My Profile** on the left menu.\n2. Click **Edit Name** inside the Personal Information box.\n3. Type your new name or phone number and click **Save Changes**.\n\nTo change your picture, click **Change Photo** under your photo.",
     action: { label: "Go to My Profile", targetSection: "profile" },
   },
   {
@@ -202,7 +202,7 @@ const ADMIN_INTENTS: SonalIntent[] = [
       "pending",
     ],
     answer:
-      "Teachers and students cannot change their own names—they send a request to you instead.\n\n1. Click **Corrections & Requests** on the left menu.\n2. On the left side, approve or reject **New Student Requests** sent by teachers.\n3. On the right side, click **Apply Name & Complete** on any student or teacher name request, and their name updates everywhere automatically.",
+      "Teachers and students cannot change their own names they send a request to you instead.\n\n1. Click **Corrections & Requests** on the left menu.\n2. On the left side, approve or reject **New Student Requests** sent by teachers.\n3. On the right side, click **Apply Name & Complete** on any student or teacher name request, and their name updates everywhere automatically.",
     action: {
       label: "Go to Corrections & Requests",
       targetSection: "corrections",
@@ -229,7 +229,7 @@ const ADMIN_INTENTS: SonalIntent[] = [
       "urgent",
     ],
     answer:
-      "Want to send an announcement to students or teachers?\n\n1. Click **Notice Board** on the left menu.\n2. Type a short title and your message.\n3. Choose who should see it (**Students & Faculty**, **Students Only**, or **Faculty Only**).\n4. Click **Send Notice**—it will immediately scroll in the bright red bar at the top of their Dashboard.",
+      "Want to send an announcement to students or teachers?\n\n1. Click **Notice Board** on the left menu.\n2. Type a short title and your message.\n3. Choose who should see it (**Students & Faculty**, **Students Only**, or **Faculty Only**).\n4. Click **Send Notice** it will immediately scroll in the bright red bar at the top of their Dashboard.",
     action: { label: "Go to Notice Board", targetSection: "notices" },
   },
   {
@@ -330,7 +330,7 @@ const ADMIN_INTENTS: SonalIntent[] = [
     ],
     keywords: ["audit", "logs", "history", "monitoring", "trail"],
     answer:
-      "Click **Audit Logs** to see a simple diary of everything important that happened in the portal—like logins, failed passwords, and account updates.",
+      "Click **Audit Logs** to see a simple diary of everything important that happened in the portal like logins, failed passwords, and account updates.",
     action: { label: "Go to Audit Logs", targetSection: "audit_logs" },
   },
   {
@@ -359,20 +359,29 @@ const ADMIN_INTENTS: SonalIntent[] = [
 
 const TEACHER_INTENTS: SonalIntent[] = [
   {
-    id: "teacher_name_ticket",
+    id: "teacher_exam_master",
     phrases: [
-      "change my name",
-      "edit my name",
-      "spelling mistake",
-      "wrong name",
-      "name correction",
-      "name ticket",
-      "update my name",
+      "create exam",
+      "exam master",
+      "online exam",
+      "question paper",
+      "4 digit code",
+      "publish exam",
+      "quiz",
     ],
-    keywords: ["name", "rename", "spelling", "ticket", "correction"],
+    keywords: [
+      "exam",
+      "exams",
+      "test",
+      "quiz",
+      "pin",
+      "code",
+      "excel",
+      "template",
+    ],
     answer:
-      "Only your College Admin can change a teacher's name, but asking them is easy:\n\n1. Click **My Profile** on the left menu.\n2. Click the **Request Name Change** button.\n3. Type your correct name and click **Submit Ticket to Admin**.\n\nYou will see whether it is Pending or Completed right on your profile.",
-    action: { label: "Go to My Profile", targetSection: "profile" },
+      "You can make a full online exam in 5 minutes using **Exam Master**:\n\n1. Click **Exam Master** on the left menu and tap **Create Exam**.\n2. Log in with your Full Name and the **Auth Code** from Zen-Tech.\n3. Download the sample Excel sheet (you can even ask ChatGPT or Gemini to fill your questions in the same format).\n4. Set the test name, timer, and Auto-Start or Manual Start, check **Preview**, and click **Publish Exam** to get your 4-digit student code.",
+    action: { label: "Go to Exam Master", targetSection: "exam_master" },
   },
   {
     id: "teacher_profile",
@@ -439,7 +448,7 @@ const TEACHER_INTENTS: SonalIntent[] = [
       "schedule",
     ],
     answer:
-      "Click **Timetable** (or **My Lectures** at the top) to see your upcoming classes. Click **Confirm** if you are taking the class, or **Decline** if you cannot make it—students will see the update right away.",
+      "Click **Timetable** (or **My Lectures** at the top) to see your upcoming classes. Click **Confirm** if you are taking the class, or **Decline** if you cannot make it students will see the update right away.",
     action: { label: "Go to Timetable", targetSection: "timetable" },
   },
   {
@@ -535,20 +544,30 @@ const TEACHER_INTENTS: SonalIntent[] = [
 
 const STUDENT_INTENTS: SonalIntent[] = [
   {
-    id: "student_name_ticket",
+    id: "student_exam_master",
     phrases: [
-      "change my name",
-      "edit my name",
-      "spelling mistake",
-      "wrong name",
-      "name correction",
-      "name fix",
-      "surname wrong",
+      "take exam",
+      "exam master",
+      "join exam",
+      "4 digit pin",
+      "auth pin",
+      "rules page",
+      "tic tac toe",
+      "tab switch",
     ],
-    keywords: ["name", "rename", "spelling", "ticket", "correction", "surname"],
+    keywords: [
+      "exam",
+      "exams",
+      "test",
+      "quiz",
+      "pin",
+      "enrollment",
+      "rules",
+      "cheating",
+    ],
     answer:
-      "Only your College Admin can fix a student's name, and sending a request takes 10 seconds:\n\n1. Click **My Profile** on the left menu.\n2. Click **Request Name Change** inside Personal Information.\n3. Type your exact correct name and click **Submit Ticket to Admin**.\n\nYou can check if it is Pending or Completed right below your details.",
-    action: { label: "Go to My Profile", targetSection: "profile" },
+      "To join your online test:\n\n1. Click **Exam Master** on the left menu and tap **Take Exam**.\n2. Type your **Full Name**, your **Roll / Enrollment No.**, and the **4-digit Auth PIN** from your teacher.\n3. Check that you see the **Rules Page** (if not, re-check your PIN).\n4. Do not switch tabs or use another device tab switching is logged and sent to your faculty. Good luck!",
+    action: { label: "Go to Exam Master", targetSection: "exam_master" },
   },
   {
     id: "student_profile",

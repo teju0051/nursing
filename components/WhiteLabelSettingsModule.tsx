@@ -283,7 +283,7 @@ export default function WhiteLabelSettingsModule({
               <div className="flex justify-between">
                 <span className="text-slate-400">Campus:</span>
                 <span className="font-semibold text-slate-800">
-                  {form.campus_address || "—"}
+                  {form.campus_address || " "}
                 </span>
               </div>
             </div>

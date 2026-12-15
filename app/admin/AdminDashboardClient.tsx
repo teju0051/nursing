@@ -1763,7 +1763,7 @@ export default function AdminDashboardClient({
                   {sectionHeadings[section]}
                 </h1>
                 <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-                  {collegeSettings.college_name} — enterprise academic and
+                  {collegeSettings.college_name} enterprise academic and
                   security administration.
                 </p>
               </div>
@@ -2241,7 +2241,7 @@ export default function AdminDashboardClient({
                             Contact Number
                           </span>
                           <span className="font-semibold text-slate-800">
-                            {adminPhone || "—"}
+                            {adminPhone || " "}
                           </span>
                         </div>
                         <div className="flex justify-between gap-2">
@@ -3272,13 +3272,13 @@ export default function AdminDashboardClient({
                         <td className="px-4 py-3 font-mono text-xs font-bold text-[#6D28D9]">
                           students@{activeEmailDomain}
                         </td>
-                        <td className="px-4 py-3 text-xs text-slate-500">—</td>
+                        <td className="px-4 py-3 text-xs text-slate-500"> </td>
                         <td className="px-4 py-3">
                           <span className="rounded-md bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">
                             All Years • Testing
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-xs text-slate-400">—</td>
+                        <td className="px-4 py-3 text-xs text-slate-400"> </td>
                         <td className="px-4 py-3">
                           <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-[11px] font-bold uppercase text-slate-600">
                             Test
@@ -3695,7 +3695,7 @@ export default function AdminDashboardClient({
                                     >
                                       <strong>{a.department}</strong> (
                                       {a.years.join(", ")})
-                                      {a.subjects ? ` — ${a.subjects}` : ""}
+                                      {a.subjects ? `   ${a.subjects}` : ""}
                                     </div>
                                   ))}
                                 </div>

@@ -318,9 +318,9 @@ export default function BulkStudentImportModule({
                     <td className="px-4 py-2.5 font-bold text-slate-900">
                       {row.full_name}
                     </td>
-                    <td className="px-4 py-2.5">{row.phone || "—"}</td>
+                    <td className="px-4 py-2.5">{row.phone || " "}</td>
                     <td className="px-4 py-2.5 font-mono text-[#6D28D9]">
-                      {row.personal_email || "—"}
+                      {row.personal_email || " "}
                     </td>
                     <td className="px-4 py-2.5">
                       {row.course_program} • {row.academic_year} (Div{" "}

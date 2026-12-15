@@ -22,7 +22,7 @@ export async function performInstantLogout() {
   // Tiny yield so the browser attaches current cookies to the keepalive request
   await new Promise((resolve) => setTimeout(resolve, 60));
 
-  // 2. Clear Supabase auth cookies locally (instant — no remote network wait)
+  // 2. Clear Supabase auth cookies locally (instant   no remote network wait)
   try {
     const supabase = createClient();
     await supabase.auth.signOut({ scope: "local" });

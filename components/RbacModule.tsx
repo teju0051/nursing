@@ -575,7 +575,7 @@ export default function RbacModule({
                   >
                     {assignableUsers.map((u) => (
                       <option key={u.authUserId} value={u.authUserId}>
-                        {u.name} ({u.role.toUpperCase()}) — {u.email}
+                        {u.name} ({u.role.toUpperCase()}) {u.email}
                       </option>
                     ))}
                   </select>

@@ -310,11 +310,11 @@ export default function AuditLogsModule({
               </p>
               <p>
                 <strong>User:</strong> {selectedLog.user_name} (
-                {selectedLog.user_email || "—"})
+                {selectedLog.user_email || " "})
               </p>
               <p>
                 <strong>User ID:</strong>{" "}
-                <span className="font-mono">{selectedLog.user_id || "—"}</span>
+                <span className="font-mono">{selectedLog.user_id || " "}</span>
               </p>
               <p>
                 <strong>Role:</strong> {selectedLog.user_role}
@@ -322,7 +322,7 @@ export default function AuditLogsModule({
               <p>
                 <strong>Session ID:</strong>{" "}
                 <span className="font-mono">
-                  {selectedLog.session_id || "—"}
+                  {selectedLog.session_id || " "}
                 </span>
               </p>
               <p>

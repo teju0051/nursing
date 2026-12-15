@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import NursingLoader from "@/components/NursingLoader";
 import AppSidebar, { type SidebarNavItem } from "@/components/AppSidebar";
 import TimetableModule from "@/components/TimetableModule";
+import ExamMasterModule from "@/components/ExamMasterModule";
 import GamificationCard from "@/components/GamificationCard";
 import SessionGuard from "@/components/SessionGuard";
 import GlobalSearchBar from "@/components/GlobalSearchBar";
@@ -62,6 +63,7 @@ type StudentNav =
   | "dashboard"
   | "profile"
   | "timetable"
+  | "exam_master"
   | "modules"
   | "video"
   | "pdf"
@@ -169,6 +171,21 @@ function StudentNavIcon({ id }: { id: StudentNav }) {
           <line x1="16" y1="2" x2="16" y2="6" />
           <line x1="8" y1="2" x2="8" y2="6" />
           <line x1="3" y1="10" x2="21" y2="10" />
+        </svg>
+      );
+    case "exam_master":
+      return (
+        <svg
+          className="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M9 11l3 3L22 4" />
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
         </svg>
       );
     case "modules":
@@ -804,6 +821,11 @@ export default function StudentLmsClient({
       count: initialTimetable.length,
     },
     {
+      id: "exam_master",
+      label: "Exam Master",
+      icon: <StudentNavIcon id="exam_master" />,
+    },
+    {
       id: "modules",
       label: "All Modules",
       icon: <StudentNavIcon id="modules" />,
@@ -1114,7 +1136,7 @@ export default function StudentLmsClient({
           </div>
         </header>
 
-        {/* RED/WHITE SCROLLING NOTICE MARQUEE — DASHBOARD ONLY (LIVE SYNCED) */}
+        {/* RED/WHITE SCROLLING NOTICE MARQUEE   DASHBOARD ONLY (LIVE SYNCED) */}
         {activeNav === "dashboard" && (
           <NoticeMarquee notices={studentMarqueeNotices} label="NOTICE" />
         )}
@@ -1145,24 +1167,28 @@ export default function StudentLmsClient({
                     ? `Welcome Back, ${studentName}`
                     : activeNav === "timetable"
                       ? "My Class Timetable"
-                      : activeNav === "modules"
-                        ? "All Nursing Modules"
-                        : activeNav === "video"
-                          ? "Video Lectures"
-                          : activeNav === "pdf"
-                            ? "PDF & Lecture Slides"
-                            : activeNav === "case_study"
-                              ? "Clinical Case Studies"
-                              : activeNav === "notes"
-                                ? "Written Study Notes"
-                                : "Account Settings & Security"}
+                      : activeNav === "exam_master"
+                        ? "Exam Master"
+                        : activeNav === "modules"
+                          ? "All Nursing Modules"
+                          : activeNav === "video"
+                            ? "Video Lectures"
+                            : activeNav === "pdf"
+                              ? "PDF & Lecture Slides"
+                              : activeNav === "case_study"
+                                ? "Clinical Case Studies"
+                                : activeNav === "notes"
+                                  ? "Written Study Notes"
+                                  : "Account Settings & Security"}
                 </h1>
                 <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
                   {activeNav === "settings"
                     ? "Manage your photograph, password, active devices, and name correction tickets."
                     : activeNav === "timetable"
                       ? "Real-time lecture schedule and cancellation alerts for your class."
-                      : "MGM Nursing LMS — track your progress, watch lectures, and study clinical cases."}
+                      : activeNav === "exam_master"
+                        ? "Read the exam instructions and launch the Exam Master portal."
+                        : "MGM Nursing LMS   track your progress, watch lectures, and study clinical cases."}
                 </p>
               </div>
 
@@ -2130,7 +2156,7 @@ export default function StudentLmsClient({
                           Email Address
                         </span>
                         <span className="truncate font-mono font-semibold text-[#6D28D9]">
-                          {studentEmail || "—"}
+                          {studentEmail || " "}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-3 py-2">
@@ -2138,7 +2164,7 @@ export default function StudentLmsClient({
                           Contact Number
                         </span>
                         <span className="font-semibold text-slate-800">
-                          {studentPhone || "—"}
+                          {studentPhone || " "}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-3 py-2 last:pb-0">
@@ -2469,7 +2495,10 @@ export default function StudentLmsClient({
             />
           )}
 
-          {/* TAB 4: SETTINGS */}
+          {/* TAB 4: EXAM MASTER */}
+          {activeNav === "exam_master" && <ExamMasterModule role="student" />}
+
+          {/* TAB 5: SETTINGS */}
           {activeNav === "settings" && (
             <AccountSettingsPanel
               role="student"
@@ -2491,11 +2520,12 @@ export default function StudentLmsClient({
             />
           )}
 
-          {/* TAB 5+: LEARNING SECTIONS (MODULES / VIDEO / PDF / CASES / NOTES) */}
+          {/* TAB 6+: LEARNING SECTIONS (MODULES / VIDEO / PDF / CASES / NOTES) */}
           {activeNav !== "dashboard" &&
             activeNav !== "profile" &&
             activeNav !== "settings" &&
-            activeNav !== "timetable" && (
+            activeNav !== "timetable" &&
+            activeNav !== "exam_master" && (
               <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
                 <div className="space-y-5 xl:col-span-8">
                   {activeNav === "modules" && filteredCourses.length > 0 && (

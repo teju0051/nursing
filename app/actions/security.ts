@@ -607,7 +607,7 @@ export async function getStaffProfileAction(
       code: row.admin_code || `ADM-${row.id.slice(0, 6).toUpperCase()}`,
       fullName: row.full_name,
       email: row.email,
-      phone: row.phone || "—",
+      phone: row.phone || " ",
       avatarUrl: row.avatar_url || "",
       roleLabel:
         row.role === "super_admin" ? "Super Administrator" : "Administrator",
@@ -636,7 +636,7 @@ export async function getStaffProfileAction(
       code: row.teacher_code || `FAC-${row.id.slice(0, 6).toUpperCase()}`,
       fullName: row.full_name,
       email: row.assigned_email,
-      phone: row.phone || "—",
+      phone: row.phone || " ",
       avatarUrl: row.avatar_url || "",
       roleLabel: row.designation || "Faculty",
       isActive: row.is_active,

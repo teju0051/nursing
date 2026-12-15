@@ -224,7 +224,7 @@ export default function StaffProfileModal({
                         className="rounded-xl border border-purple-100 bg-[#F4F0FF]/50 px-3.5 py-2.5 text-xs"
                       >
                         <p className="font-bold text-[#5B21B6]">
-                          {a.department} — {a.years.join(", ")}
+                          {a.department} {a.years.join(", ")}
                         </p>
                         {a.subjects && (
                           <p className="mt-0.5 text-slate-600">

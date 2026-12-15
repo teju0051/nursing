@@ -146,13 +146,13 @@ export default function StudentProfileModal({
               <div>
                 <p className="font-semibold text-slate-400">Personal Email</p>
                 <p className="mt-0.5 break-all font-semibold text-slate-800">
-                  {st.personal_email || "—"}
+                  {st.personal_email || " "}
                 </p>
               </div>
               <div>
                 <p className="font-semibold text-slate-400">Contact Number</p>
                 <p className="mt-0.5 font-semibold text-slate-800">
-                  {st.phone || "—"}
+                  {st.phone || " "}
                 </p>
               </div>
               <div>
