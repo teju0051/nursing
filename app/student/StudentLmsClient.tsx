@@ -29,7 +29,7 @@ const COMPANY_LOGO_URL =
   "https://teju0051.github.io/Assets/zentehc-remove-bg.png";
 const COMPANY_SITE_URL = "https://zen-tech.vercel.app/";
 const MGM_LOGO_URL = "https://mgmmcha.org/images/logos/mgmlogo.png";
-const PROGRESS_KEY = "mgm_lms_completed_lessons";
+const LEGACY_PROGRESS_KEY = "mgm_lms_completed_lessons";
 
 type Course = {
   id: string;
@@ -263,6 +263,7 @@ function StudentNavIcon({ id }: { id: StudentNav }) {
 
 export default function StudentLmsClient({
   isAdminPreview,
+  authUserId = "",
   studentId = null,
   studentEmail = "",
   studentName = "MGM Student",
@@ -314,6 +315,12 @@ export default function StudentLmsClient({
   const supabase = useMemo(() => createClient(), []);
   const effectivePerms = permissions ?? fullPermissionMap();
 
+  // Per-user local key ONLY for preview/test accounts without a studentId row
+  const previewProgressKey = useMemo(() => {
+    const scope = authUserId || studentEmail.trim().toLowerCase();
+    return scope ? `mgm_lms_completed_${scope}` : null;
+  }, [authUserId, studentEmail]);
+
   // Live Day, Date & 12-Hour Clock for Header
   const [liveClock, setLiveClock] = useState<{
     dayDate: string;
@@ -364,6 +371,9 @@ export default function StudentLmsClient({
   );
   const [completedIds, setCompletedIds] = useState<string[]>(
     initialCompletedLessonIds,
+  );
+  const [savingCompletionId, setSavingCompletionId] = useState<string | null>(
+    null,
   );
   const [currentXp, setCurrentXp] = useState<number>(initialXp);
   const [xpBanner, setXpBanner] = useState<{
@@ -434,17 +444,38 @@ export default function StudentLmsClient({
     };
   }, [supabase, fetchFreshNotices]);
 
+  // Isolate lesson completion strictly per student & wipe old shared cache
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(PROGRESS_KEY);
-      if (saved) {
-        const parsed: string[] = JSON.parse(saved);
-        setCompletedIds((prev) => Array.from(new Set([...prev, ...parsed])));
-      }
+      localStorage.removeItem(LEGACY_PROGRESS_KEY);
     } catch {
       // ignore storage errors
     }
-  }, []);
+
+    // Real students always use their own Supabase records (default empty for new students)
+    if (studentId) {
+      setCompletedIds(initialCompletedLessonIds);
+      return;
+    }
+
+    // Preview/test accounts without a student row use a user-scoped key
+    if (previewProgressKey) {
+      try {
+        const saved = localStorage.getItem(previewProgressKey);
+        if (saved) {
+          const parsed: string[] = JSON.parse(saved);
+          setCompletedIds(
+            Array.from(new Set([...initialCompletedLessonIds, ...parsed])),
+          );
+          return;
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    setCompletedIds(initialCompletedLessonIds);
+  }, [studentId, previewProgressKey, initialCompletedLessonIds]);
 
   // Resilient notice filter for this student (case- & dot-insensitive)
   const studentMarqueeNotices = useMemo(() => {
@@ -541,25 +572,47 @@ export default function StudentLmsClient({
   async function toggleCompleted(lessonId: string) {
     const alreadyDone = completedIds.includes(lessonId);
 
+    // Real student account: persist strictly to this student's Supabase record
+    if (studentId) {
+      if (alreadyDone || savingCompletionId === lessonId) return;
+
+      setSavingCompletionId(lessonId);
+      setCompletedIds((prev) =>
+        prev.includes(lessonId) ? prev : [...prev, lessonId],
+      );
+
+      const res = await completeLessonAndAwardXpAction(lessonId);
+      setSavingCompletionId(null);
+
+      if (res.error) {
+        setCompletedIds((prev) => prev.filter((id) => id !== lessonId));
+        notify("error", res.error);
+        return;
+      }
+
+      if (res.xpAwarded && res.xpAwarded > 0) {
+        setCurrentXp((prev) => prev + res.xpAwarded!);
+        notify("success", `Lesson completed! You earned +${res.xpAwarded} XP.`);
+      } else {
+        notify("success", "Lesson marked as completed.");
+      }
+      return;
+    }
+
+    // Preview/test mode (no student DB row): save only to this user's own key
     setCompletedIds((prev) => {
       const next = alreadyDone
         ? prev.filter((id) => id !== lessonId)
         : [...prev, lessonId];
-      try {
-        localStorage.setItem(PROGRESS_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
+      if (previewProgressKey) {
+        try {
+          localStorage.setItem(previewProgressKey, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
       }
       return next;
     });
-
-    if (!alreadyDone && studentId) {
-      const res = await completeLessonAndAwardXpAction(lessonId);
-      if (res.xpAwarded && res.xpAwarded > 0) {
-        setCurrentXp((prev) => prev + res.xpAwarded!);
-        notify("success", `Lesson completed! You earned +${res.xpAwarded} XP.`);
-      }
-    }
   }
 
   async function handleSubmitCorrection(e: React.FormEvent) {
@@ -2482,20 +2535,27 @@ export default function StudentLmsClient({
 
                         <button
                           type="button"
+                          disabled={
+                            savingCompletionId === activeLesson.id ||
+                            (Boolean(studentId) &&
+                              completedIds.includes(activeLesson.id))
+                          }
                           onClick={() => toggleCompleted(activeLesson.id)}
-                          className={`min-h-[40px] cursor-pointer rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                          className={`min-h-[40px] rounded-xl px-4 py-2 text-xs font-semibold transition ${
                             completedIds.includes(activeLesson.id)
-                              ? "bg-emerald-600 text-white"
-                              : "bg-[#111827] text-white hover:bg-slate-800"
+                              ? "cursor-default bg-emerald-600 text-white"
+                              : "cursor-pointer bg-[#111827] text-white hover:bg-slate-800 disabled:opacity-60"
                           }`}
                         >
-                          {completedIds.includes(activeLesson.id)
-                            ? "✓ Completed"
-                            : `Mark as Completed (+${
-                                activeLesson.content_type === "case_study"
-                                  ? 50
-                                  : 25
-                              } XP)`}
+                          {savingCompletionId === activeLesson.id
+                            ? "Saving..."
+                            : completedIds.includes(activeLesson.id)
+                              ? "✓ Completed"
+                              : `Mark as Completed (+${
+                                  activeLesson.content_type === "case_study"
+                                    ? 50
+                                    : 25
+                                } XP)`}
                         </button>
                       </div>
 
