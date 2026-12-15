@@ -24,7 +24,7 @@ import AccountSettingsPanel from "@/components/AccountSettingsPanel";
 import ImageUploadField from "@/components/ImageUploadField";
 import NoticeBoardModule from "@/components/NoticeBoardModule";
 import BulkStudentImportModule from "@/components/BulkStudentImportModule";
-import WhiteLabelSettingsModule from "@/components/WhiteLabelSettingsModule";
+import SonalChatWidget from "@/components/SonalChatWidget";
 import type { CollegeSettings, NoticeRecord } from "@/app/actions/commercial";
 import { updateProfileAvatarAction } from "@/app/actions/security";
 import {
@@ -169,7 +169,6 @@ type AdminSection =
   | "sessions"
   | "rbac"
   | "audit_logs"
-  | "branding"
   | "settings";
 
 const NURSING_PROGRAMS = [
@@ -469,20 +468,6 @@ function NavIcon({ id }: { id: AdminSection }) {
           <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
         </svg>
       );
-    case "branding":
-      return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
-        </svg>
-      );
     case "settings":
       return (
         <svg
@@ -544,10 +529,39 @@ export default function AdminDashboardClient({
   const supabase = createClient();
   const effectivePerms = permissions ?? fullPermissionMap();
 
-  const [collegeSettings, setCollegeSettings] = useState<CollegeSettings>(
-    initialCollegeSettings ?? DEFAULT_COLLEGE_SETTINGS,
-  );
+  const collegeSettings = initialCollegeSettings ?? DEFAULT_COLLEGE_SETTINGS;
   const activeEmailDomain = collegeSettings.email_domain || "mgmccsitcoc.com";
+
+  // Live Day, Date & 12-Hour Clock for Header
+  const [liveClock, setLiveClock] = useState<{
+    dayDate: string;
+    time12: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const updateClock = () => {
+      const now = new Date();
+      const dayDate = now.toLocaleDateString("en-IN", {
+        weekday: "short",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+      const time12 = now
+        .toLocaleTimeString("en-IN", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: true,
+        })
+        .toUpperCase();
+      setLiveClock({ dayDate, time12 });
+    };
+
+    updateClock();
+    const timer = window.setInterval(updateClock, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const [section, setSection] = useState<AdminSection>("dashboard");
   const [leftCollapsed, setLeftCollapsed] = useState(false);
@@ -1539,15 +1553,6 @@ export default function AdminDashboardClient({
           },
         ]
       : []),
-    ...(adminRole === "super_admin" || effectivePerms.rbac.can_manage
-      ? [
-          {
-            id: "branding",
-            label: "White-Label Branding",
-            icon: <NavIcon id="branding" />,
-          },
-        ]
-      : []),
     { id: "settings", label: "Settings", icon: <NavIcon id="settings" /> },
   ];
 
@@ -1569,7 +1574,6 @@ export default function AdminDashboardClient({
     sessions: "Session Management & Device Tracking",
     rbac: "Role-Based Access Control & Super Admin",
     audit_logs: "Audit Log & Activity Monitoring",
-    branding: "White-Label College Branding",
     settings: "Account Settings & Security",
   };
 
@@ -1618,7 +1622,7 @@ export default function AdminDashboardClient({
       />
 
       {/* MAIN WORKSPACE */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <button
@@ -1630,20 +1634,46 @@ export default function AdminDashboardClient({
               ☰
             </button>
 
-            <GlobalSearchBar
-              placeholder="Quick search students, faculty, admins, subjects, timetable..."
-              onSelectResult={(item) => {
-                if (item.openModal === "student" && item.recordId) {
-                  setProfileStudentId(item.recordId);
-                } else if (item.openModal === "teacher" && item.recordId) {
-                  setStaffModal({ type: "teacher", id: item.recordId });
-                } else if (item.openModal === "admin" && item.recordId) {
-                  setStaffModal({ type: "admin", id: item.recordId });
-                } else {
-                  setSection(item.targetSection as AdminSection);
-                }
-              }}
-            />
+            {/* Reduced Width Global Search */}
+            <div className="w-full max-w-[210px] sm:max-w-[260px] xl:max-w-[300px]">
+              <GlobalSearchBar
+                placeholder="Search students, faculty, subjects..."
+                onSelectResult={(item) => {
+                  if (item.openModal === "student" && item.recordId) {
+                    setProfileStudentId(item.recordId);
+                  } else if (item.openModal === "teacher" && item.recordId) {
+                    setStaffModal({ type: "teacher", id: item.recordId });
+                  } else if (item.openModal === "admin" && item.recordId) {
+                    setStaffModal({ type: "admin", id: item.recordId });
+                  } else {
+                    setSection(item.targetSection as AdminSection);
+                  }
+                }}
+              />
+            </div>
+
+            {/* Live Day, Date & 12-Hour Time Pill */}
+            {liveClock && (
+              <div className="hidden shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 lg:inline-flex">
+                <svg
+                  className="h-3.5 w-3.5 shrink-0 text-[#7C3AED]"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <polyline points="12 6 12 12 16 14" />
+                </svg>
+                <span>{liveClock.dayDate}</span>
+                <span className="text-slate-300">|</span>
+                <span className="font-mono font-bold text-[#6D28D9]">
+                  {liveClock.time12}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
@@ -1658,7 +1688,7 @@ export default function AdminDashboardClient({
               <button
                 type="button"
                 onClick={() => setSection("faculty")}
-                className="hidden shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold whitespace-nowrap text-slate-800 hover:bg-slate-50 lg:inline-flex"
+                className="hidden shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold whitespace-nowrap text-slate-800 hover:bg-slate-50 xl:inline-flex"
               >
                 + Add Faculty
               </button>
@@ -2431,7 +2461,7 @@ export default function AdminDashboardClient({
             </div>
           )}
 
-          {/* COMMERCIAL TABS: NOTICES, BULK IMPORT, BRANDING */}
+          {/* COMMERCIAL TABS: NOTICES & BULK IMPORT */}
           {section === "notices" && (
             <NoticeBoardModule
               role={adminRole === "super_admin" ? "super_admin" : "admin"}
@@ -2446,14 +2476,6 @@ export default function AdminDashboardClient({
             <BulkStudentImportModule
               existingStudents={students}
               onImported={() => router.refresh()}
-              onNotify={notify}
-            />
-          )}
-
-          {section === "branding" && (
-            <WhiteLabelSettingsModule
-              initialSettings={collegeSettings}
-              onSaved={(updated) => setCollegeSettings(updated)}
               onNotify={notify}
             />
           )}
@@ -4344,6 +4366,12 @@ export default function AdminDashboardClient({
             />
           </a>
         </footer>
+
+        <SonalChatWidget
+          role={adminRole === "super_admin" ? "super_admin" : "admin"}
+          userName={adminDisplayName}
+          onNavigate={(target) => setSection(target as AdminSection)}
+        />
       </div>
 
       <StudentProfileModal

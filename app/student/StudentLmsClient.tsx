@@ -11,6 +11,7 @@ import GlobalSearchBar from "@/components/GlobalSearchBar";
 import AccountSettingsPanel from "@/components/AccountSettingsPanel";
 import ImageUploadField from "@/components/ImageUploadField";
 import NoticeMarquee from "@/components/NoticeMarquee";
+import SonalChatWidget from "@/components/SonalChatWidget";
 import type { NoticeRecord } from "@/app/actions/commercial";
 import { updateProfileAvatarAction } from "@/app/actions/security";
 import { submitNameCorrectionTicketAction } from "@/app/actions/profile";
@@ -312,6 +313,37 @@ export default function StudentLmsClient({
 }) {
   const supabase = useMemo(() => createClient(), []);
   const effectivePerms = permissions ?? fullPermissionMap();
+
+  // Live Day, Date & 12-Hour Clock for Header
+  const [liveClock, setLiveClock] = useState<{
+    dayDate: string;
+    time12: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const updateClock = () => {
+      const now = new Date();
+      const dayDate = now.toLocaleDateString("en-IN", {
+        weekday: "short",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+      const time12 = now
+        .toLocaleTimeString("en-IN", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: true,
+        })
+        .toUpperCase();
+      setLiveClock({ dayDate, time12 });
+    };
+
+    updateClock();
+    const timer = window.setInterval(updateClock, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -899,7 +931,13 @@ export default function StudentLmsClient({
       <AppSidebar
         items={sidebarItems}
         activeId={activeNav}
-        onSelect={(id) => setActiveNav(id as StudentNav)}
+        onSelect={(id) => {
+          const next = id as StudentNav;
+          setActiveNav(next);
+          if (next === "dashboard") {
+            fetchFreshNotices();
+          }
+        }}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
         mobileOpen={mobileMenuOpen}
@@ -931,7 +969,8 @@ export default function StudentLmsClient({
         }
       />
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      {/* MAIN WORKSPACE */}
+      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <button
@@ -943,16 +982,42 @@ export default function StudentLmsClient({
               ☰
             </button>
 
-            <GlobalSearchBar
-              placeholder="Search modules, clinical cases, timetable, exams..."
-              onSelectResult={(item) => {
-                if (item.targetSection === "modules" && item.recordId) {
-                  openCourse(item.recordId);
-                } else {
-                  setActiveNav(item.targetSection as StudentNav);
-                }
-              }}
-            />
+            {/* Compact Search Bar */}
+            <div className="w-full max-w-[210px] sm:max-w-[260px] xl:max-w-[300px]">
+              <GlobalSearchBar
+                placeholder="Search modules, cases, timetable..."
+                onSelectResult={(item) => {
+                  if (item.targetSection === "modules" && item.recordId) {
+                    openCourse(item.recordId);
+                  } else {
+                    setActiveNav(item.targetSection as StudentNav);
+                  }
+                }}
+              />
+            </div>
+
+            {/* Live Day, Date & 12-Hour Time Pill */}
+            {liveClock && (
+              <div className="hidden shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 lg:inline-flex">
+                <svg
+                  className="h-3.5 w-3.5 shrink-0 text-[#7C3AED]"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <polyline points="12 6 12 12 16 14" />
+                </svg>
+                <span>{liveClock.dayDate}</span>
+                <span className="text-slate-300">|</span>
+                <span className="font-mono font-bold text-[#6D28D9]">
+                  {liveClock.time12}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5 sm:gap-4">
@@ -2557,6 +2622,18 @@ export default function StudentLmsClient({
             />
           </a>
         </footer>
+
+        <SonalChatWidget
+          role="student"
+          userName={studentName}
+          onNavigate={(target) => {
+            const next = target as StudentNav;
+            setActiveNav(next);
+            if (next === "dashboard") {
+              fetchFreshNotices();
+            }
+          }}
+        />
       </div>
     </div>
   );
