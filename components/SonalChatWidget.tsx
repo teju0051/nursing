@@ -40,6 +40,14 @@ function normalizeMessageText(value: unknown): string {
   return String(value);
 }
 
+function getActionTarget(action: SonalQuickAction | undefined): string | null {
+  if (!action || typeof action !== "object") return null;
+  const obj = action as unknown as Record<string, unknown>;
+  const candidate =
+    obj.targetSection ?? obj.sectionId ?? obj.section ?? obj.target;
+  return typeof candidate === "string" && candidate.trim() ? candidate : null;
+}
+
 function renderFormattedText(text: unknown) {
   const safeText = normalizeMessageText(text);
   const parts = safeText.split(/(\*\*[^*]+\*\*)/g);
@@ -113,13 +121,14 @@ export default function SonalChatWidget({
       time: nowTime(),
     };
 
-    const reply = getSonalReply(role, trimmed);
+    const reply = getSonalReply(trimmed, role);
+    const replyRecord = reply as unknown as Record<string, unknown>;
     const botMsg: ChatMessage = {
       id: `b-${Date.now() + 1}`,
       sender: "sonal",
       text: normalizeMessageText(reply?.text ?? reply),
       action: reply?.action,
-      blocked: reply?.blocked,
+      blocked: Boolean(replyRecord?.blocked ?? replyRecord?.isBlocked),
       time: nowTime(),
     };
 
@@ -191,51 +200,54 @@ export default function SonalChatWidget({
             ref={listRef}
             className="flex-1 space-y-3 overflow-y-auto bg-[#F8FAFC] p-3.5"
           >
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex flex-col ${
-                  msg.sender === "user" ? "items-end" : "items-start"
-                }`}
-              >
+            {messages.map((msg) => {
+              const actionTarget = getActionTarget(msg.action);
+              return (
                 <div
-                  className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
-                    msg.sender === "user"
-                      ? "rounded-br-sm bg-[#7C3AED] font-medium text-white"
-                      : msg.blocked
-                        ? "rounded-bl-sm border border-amber-200 bg-amber-50 text-slate-800"
-                        : "rounded-bl-sm border border-slate-200 bg-white text-slate-700"
+                  key={msg.id}
+                  className={`flex flex-col ${
+                    msg.sender === "user" ? "items-end" : "items-start"
                   }`}
                 >
-                  <p className="whitespace-pre-line">
-                    {msg.sender === "user"
-                      ? msg.text
-                      : renderFormattedText(msg.text)}
-                  </p>
+                  <div
+                    className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                      msg.sender === "user"
+                        ? "rounded-br-sm bg-[#7C3AED] font-medium text-white"
+                        : msg.blocked
+                          ? "rounded-bl-sm border border-amber-200 bg-amber-50 text-slate-800"
+                          : "rounded-bl-sm border border-slate-200 bg-white text-slate-700"
+                    }`}
+                  >
+                    <p className="whitespace-pre-line">
+                      {msg.sender === "user"
+                        ? msg.text
+                        : renderFormattedText(msg.text)}
+                    </p>
 
-                  {msg.action && onNavigate && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onNavigate(msg.action!.targetSection);
-                        if (window.innerWidth < 768) {
-                          setIsOpen(false);
-                        }
-                      }}
-                      className="mt-2.5 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#F4F0FF] px-2.5 py-1.5 text-[11px] font-bold text-[#6D28D9] transition hover:bg-purple-100"
-                    >
-                      <span>{msg.action.label}</span>
-                      <span>→</span>
-                    </button>
+                    {msg.action && actionTarget && onNavigate && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onNavigate(actionTarget);
+                          if (window.innerWidth < 768) {
+                            setIsOpen(false);
+                          }
+                        }}
+                        className="mt-2.5 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#F4F0FF] px-2.5 py-1.5 text-[11px] font-bold text-[#6D28D9] transition hover:bg-purple-100"
+                      >
+                        <span>{msg.action.label}</span>
+                        <span>→</span>
+                      </button>
+                    )}
+                  </div>
+                  {msg.time && (
+                    <span className="mt-1 px-1 text-[10px] text-slate-400">
+                      {msg.sender === "sonal" ? "Sonal" : "You"} • {msg.time}
+                    </span>
                   )}
                 </div>
-                {msg.time && (
-                  <span className="mt-1 px-1 text-[10px] text-slate-400">
-                    {msg.sender === "sonal" ? "Sonal" : "You"} • {msg.time}
-                  </span>
-                )}
-              </div>
-            ))}
+              );
+            })}
 
             {/* Quick Help Buttons */}
             {messages.length <= 2 && (
