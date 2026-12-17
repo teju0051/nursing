@@ -1604,8 +1604,7 @@ export default function AdminDashboardClient({
                   {sectionHeadings[section]}
                 </h1>
                 <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-                  {collegeSettings.college_name} — enterprise academic and
-                  security administration.
+                  {collegeSettings.college_name}
                 </p>
               </div>
               {section !== "dashboard" && (

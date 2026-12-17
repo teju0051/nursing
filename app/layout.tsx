@@ -1,19 +1,40 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Geist } from "next/font/google";
+import "./globals.css";
 import {
   GOOGLE_SITE_VERIFICATION,
   SITE_DESCRIPTION,
   SITE_NAME,
+  SITE_SHORT_NAME,
   SITE_URL,
 } from "@/lib/seo";
+
+const MGM_LOGO_URL = "https://mgmmcha.org/images/logos/mgmlogo.png";
+
+export const viewport: Viewport = {
+  themeColor: "#7C3AED",
+  width: "device-width",
+  initialScale: 1,
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "KH Nursing LMS & ERP Portal ",
+    default: "KH Nursing LMS & ERP Portal | Student, Faculty & Admin Login",
     template: "%s | KH Nursing LMS",
   },
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
+  icons: {
+    icon: MGM_LOGO_URL,
+    shortcut: MGM_LOGO_URL,
+    apple: MGM_LOGO_URL,
+  },
+  appleWebApp: {
+    capable: true,
+    title: SITE_SHORT_NAME,
+    statusBarStyle: "default",
+  },
   keywords: [
     "KH Nursing LMS",
     "KH Nursing ERP",
@@ -55,3 +76,25 @@ export const metadata: Metadata = {
     ? { google: GOOGLE_SITE_VERIFICATION }
     : undefined,
 };
+
+const geistSans = Geist({
+  variable: "--font-geist-sans",
+  display: "swap",
+  subsets: ["latin"],
+});
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html lang="en" className="light" suppressHydrationWarning>
+      <body
+        className={`${geistSans.className} bg-white text-slate-900 antialiased`}
+      >
+        {children}
+      </body>
+    </html>
+  );
+}
