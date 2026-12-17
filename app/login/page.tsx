@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import AppVersionBadge from "@/components/AppVersionBadge";
 import {
   createTrackedSessionAction,
   logFailedLoginAction,
@@ -10,8 +11,6 @@ import LoginAppBanner from "@/components/LoginAppBanner";
 
 const REMEMBER_KEY = "mgm_lms_remembered_username";
 const INTERNAL_EMAIL_DOMAIN = "mgmnursing.org";
-const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "2.1.11";
-
 const MGM_LOGO_URL = "https://mgmmcha.org/images/logos/mgmlogo.png";
 const COMPANY_LOGO_URL =
   "https://teju0051.github.io/Assets/zentehc-remove-bg.png";
@@ -290,7 +289,7 @@ export default function LoginPage() {
 
             <div className="ml-auto">
               <span className="inline-flex items-center rounded-full border border-[#C4B5FD] bg-[#F4F0FF] px-4 py-1.5 text-xs font-semibold text-[#6D28D9]">
-                Version {APP_VERSION}
+                <AppVersionBadge />
               </span>
             </div>
           </div>
