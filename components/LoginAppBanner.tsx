@@ -32,7 +32,7 @@ function getDeviceTip(device: DeviceTab, afterCancel = false): string {
   if (device === "android") {
     return "Direct popup isn't available in this browser right now: tap the ⋮ menu (top-right) → Install app or Add to Home screen.";
   }
-  return "Direct popup isn't ready in this browser: click the Install icon on the right side of the address bar (or ⋮ → Install page as app).";
+  return "To install on PC: click the Install icon in the right side of the address bar, or open ⋮ → Cast, save, and share → Install page as app (Edge: ⋮ → Apps → Install this site as an app).";
 }
 
 export default function LoginAppBanner() {
@@ -75,9 +75,11 @@ export default function LoginAppBanner() {
     });
 
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {
-        // Ignore on browsers that restrict service workers
-      });
+      navigator.serviceWorker
+        .register("/sw.js", { updateViaCache: "none" })
+        .catch(() => {
+          // Ignore on browsers that restrict service workers
+        });
     }
 
     const handleBeforeInstall = (e: Event) => {
@@ -94,6 +96,19 @@ export default function LoginAppBanner() {
       setDeferredPrompt(promptEvent);
     };
 
+    const handleEarlyPromptReady = () => {
+      if (win.__khDeferredInstallPrompt) {
+        try {
+          window.localStorage.removeItem(INSTALLED_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+        setIsInstalled(false);
+        setInlineTip(null);
+        setDeferredPrompt(win.__khDeferredInstallPrompt);
+      }
+    };
+
     const handleAppInstalled = () => {
       win.__khDeferredInstallPrompt = null;
       try {
@@ -108,12 +123,19 @@ export default function LoginAppBanner() {
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
+    window.addEventListener("kh-install-prompt-ready", handleEarlyPromptReady);
     window.addEventListener("appinstalled", handleAppInstalled);
+    window.addEventListener("kh-app-installed", handleAppInstalled);
 
     return () => {
       window.cancelAnimationFrame(raf);
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+      window.removeEventListener(
+        "kh-install-prompt-ready",
+        handleEarlyPromptReady,
+      );
       window.removeEventListener("appinstalled", handleAppInstalled);
+      window.removeEventListener("kh-app-installed", handleAppInstalled);
     };
   }, []);
 
@@ -135,7 +157,6 @@ export default function LoginAppBanner() {
     const promptEvent = deferredPrompt ?? win.__khDeferredInstallPrompt ?? null;
 
     if (promptEvent) {
-      // Must call prompt() immediately inside the click handler (before any await)
       try {
         await promptEvent.prompt();
         const choice = await promptEvent.userChoice;
@@ -162,7 +183,7 @@ export default function LoginAppBanner() {
       return;
     }
 
-    // Do NOT open the Guide modal here — show a concise inline hint instead
+    // Never open the Guide modal from this button — show a short inline tip
     setInlineTip(getDeviceTip(activeTab));
   }
 
@@ -208,7 +229,7 @@ export default function LoginAppBanner() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {/* Button 1: Direct browser install prompt (never opens the Guide modal) */}
+            {/* Button 1: Direct browser install prompt */}
             <button
               type="button"
               onClick={handleInstallClick}
@@ -230,7 +251,7 @@ export default function LoginAppBanner() {
               <span>{deferredPrompt ? "Install App" : "Add to Home"}</span>
             </button>
 
-            {/* Button 2: Opens the full step-by-step Guide modal */}
+            {/* Button 2: Opens the step-by-step Guide modal */}
             <button
               type="button"
               onClick={() => {
@@ -255,7 +276,7 @@ export default function LoginAppBanner() {
           </div>
         </div>
 
-        {/* Inline tip shown ONLY when direct auto-install is unavailable/cancelled */}
+        {/* Inline tip shown only when direct auto-install is unavailable/cancelled */}
         {inlineTip && (
           <div className="mx-auto mt-2 flex w-full max-w-6xl items-center justify-between gap-2 rounded-xl border border-purple-500/40 bg-slate-900/90 px-3 py-2 text-[11px] text-purple-100">
             <span>{inlineTip}</span>

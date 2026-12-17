@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { Geist } from "next/font/google";
 import "./globals.css";
 import {
@@ -93,6 +94,7 @@ export default function RootLayout({
       <body
         className={`${geistSans.className} bg-white text-slate-900 antialiased`}
       >
+        <Script src="/pwa-init.js" strategy="beforeInteractive" />
         {children}
       </body>
     </html>
