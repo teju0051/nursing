@@ -664,7 +664,7 @@ export default function RbacModule({
               <input
                 type="email"
                 required
-                placeholder="Email * (admin@mgmccsitcoc.com)"
+                placeholder="Email * (admin@ mgmnursing.org)"
                 value={adminEmail}
                 onChange={(e) => setAdminEmail(e.target.value)}
                 className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm"

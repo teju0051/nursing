@@ -5,7 +5,12 @@ import { getEffectivePermissions, getServiceClient } from "@/lib/security";
 import { getNoticesAction } from "@/app/actions/commercial";
 import type { AppRole } from "@/lib/rbac-config";
 import StudentLmsClient from "./StudentLmsClient";
+import type { Metadata } from "next";
 
+export const metadata: Metadata = {
+  title: "Student LMS", // Change to "Faculty Portal" or "Student LMS"
+  robots: { index: false, follow: false },
+};
 async function StudentContent() {
   const supabase = await createClient();
   const {

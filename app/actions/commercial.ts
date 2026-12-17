@@ -59,8 +59,8 @@ const DEFAULT_SETTINGS: CollegeSettings = {
   tagline: "Managing Excellence in Nursing Education",
   logo_url: "https://mgmmcha.org/images/logos/mgmlogo.png",
   primary_color: "#7C3AED",
-  email_domain: "mgmccsitcoc.com",
-  contact_email: "admin@mgmccsitcoc.com",
+  email_domain: " mgmnursing.org",
+  contact_email: "admin@ mgmnursing.org",
   contact_phone: "",
   campus_address: "Kamothe, Navi Mumbai, Maharashtra",
 };
@@ -99,7 +99,7 @@ export async function updateCollegeSettingsAction(
       tagline: payload.tagline.trim(),
       logo_url: payload.logo_url.trim(),
       primary_color: payload.primary_color.trim() || "#7C3AED",
-      email_domain: cleanDomain || "mgmccsitcoc.com",
+      email_domain: cleanDomain || " mgmnursing.org",
       contact_email: payload.contact_email.trim(),
       contact_phone: payload.contact_phone.trim(),
       campus_address: payload.campus_address.trim(),
@@ -127,7 +127,7 @@ export async function bulkImportStudentsAction(rows: BulkStudentRow[]) {
   if (!rows.length) return { error: "No rows provided for import." };
 
   const settings = await getCollegeSettingsAction();
-  const domain = settings.email_domain || "mgmccsitcoc.com";
+  const domain = settings.email_domain || " mgmnursing.org";
 
   // Fetch existing assigned emails to avoid collisions
   const { data: existingStudents } = await supabase

@@ -8,7 +8,7 @@ import {
 } from "@/app/actions/security";
 
 const REMEMBER_KEY = "mgm_lms_remembered_username";
-const INTERNAL_EMAIL_DOMAIN = "mgmccsitcoc.com";
+const INTERNAL_EMAIL_DOMAIN = " mgmnursing.org";
 const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "2.1.11";
 
 const MGM_LOGO_URL = "https://mgmmcha.org/images/logos/mgmlogo.png";
@@ -318,7 +318,7 @@ export default function LoginPage() {
                   disabled={loading}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="username@mgmccsitcoc.com"
+                  placeholder="username@ mgmnursing.org"
                   className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/20 disabled:bg-slate-50"
                 />
               </div>

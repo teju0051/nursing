@@ -1,905 +1,508 @@
-export type SonalRole = "super_admin" | "admin" | "teacher" | "student";
+export type SonalRole = "student" | "teacher" | "admin" | "super_admin";
 
-export type SonalQuickAction = {
+export interface SonalQuickAction {
   label: string;
-  targetSection: string;
-};
-
-export type SonalReply = {
-  text: string;
-  action?: SonalQuickAction;
-  blocked?: boolean;
-};
-
-type SonalIntent = {
-  id: string;
-  phrases: string[];
-  keywords: string[];
-  answer: string;
-  action?: SonalQuickAction;
-};
-
-function normalize(input: string): string {
-  return input
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  target: string;
 }
 
+export interface SonalRoleMeta {
+  label: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  badgeClass: string;
+}
+
+export interface SonalReply {
+  text: string;
+  action?: SonalQuickAction;
+}
+
+const SUPPORT_PHONE = "7738342274";
+const SUPPORT_EMAIL = "zentechindiaofficial@gmail.com";
+
 const GREETING_PATTERNS = [
-  /^(hi|hello|hey|hii|helo|hola|namaste|good morning|good afternoon|good evening)\b/,
-  /^(who are you|what is your name|about you|what can you do|help|help me|menu)\b/,
+  /^(hi|hii|hiii|hello|hey|heyy|namaste|good morning|good afternoon|good evening|hola|yo)\b/,
 ];
 
 const THANKS_PATTERNS = [
-  /^(thanks|thank you|thx|ty|ok thanks|okay thanks|great|awesome|cool|got it|bye|goodbye)\b/,
+  /\b(thank you|thanks|thx|ty|dhanyawad|shukriya|awesome|great help|got it|ok thanks|okay thanks|bye|goodbye|see you)\b/,
+];
+
+const SUPPORT_PATTERNS = [
+  /\b(support|helpline|contact|call|whatsapp|customer care|tech support|bug|error|not working|zen tech|zentech|phone number|support email|helpdesk|broken|issue|crash)\b/,
 ];
 
 const OUT_OF_SCOPE_PATTERNS = [
-  /\b(weather|temperature|forecast|rain|cricket|ipl|football|movie|song|lyrics|joke|meme|recipe|cook|stock|crypto|bitcoin|share market|politics|election|minister|news)\b/,
-  /\b(python|javascript|react|nextjs|html|css|sql|code|coding|program|algorithm|hack|exploit|chatgpt|gemini)\b/,
-  /\b(dosage|prescribe|prescription|symptom|symptoms|diagnosis|treatment|medicine|drug interaction|side effect|cure|fever|headache|diabetes|hypertension|write care plan|nursing diagnosis|exam answer|mcq answer|solve this)\b/,
-  /\b(who is the prime minister|capital of|translate|write an essay|write a poem|story|girlfriend|boyfriend|love)\b/,
+  /\b(weather|temperature|forecast|rain|cricket|ipl|football|movie|song|lyrics|joke|meme|recipe|cook|stock|crypto|bitcoin|share market|election|president|prime minister|news|astrology|horoscope|dating|love advice|gta|pubg|bgmi|free fire|netflix|instagram|tiktok)\b/,
 ];
 
-// Queries that Students are strictly blocked from asking about
-const STUDENT_RESTRICTED_PATTERNS = [
-  /\b(super admin|admin portal|admin dashboard|admin console|admin panel|how does admin|how admin works|what can admin|admin features)\b/,
-  /\b(teacher portal|faculty portal|teacher dashboard|faculty dashboard|how does teacher|how teacher works|how faculty works|what can teacher|teacher features)\b/,
-  /\b(rbac|role permission|permissions matrix|audit log|audit logs|activity log|white label|whitelabel|college branding)\b/,
-  /\b(bulk import|excel import|excel upload|import students|export roster|promote batch|batch promotion|auto promote)\b/,
-  /\b(create student|add student|new student id|new id creation|delete student|remove student|edit student)\b/,
-  /\b(add teacher|create teacher|add faculty|create faculty|delete teacher|remove faculty|staff management)\b/,
-  /\b(send notice|publish notice|create notice|delete notice|post notice|add notice)\b/,
-  /\b(upload material|add material|create subject|add subject|hide subject|publish subject)\b/,
-  /\b(admission request|approve request|approve ticket|approve correction|terminate session|kill session|confirm lecture|decline lecture|all students directory)\b/,
-];
-
-// Queries that Teachers are strictly blocked from asking about
-const TEACHER_RESTRICTED_PATTERNS = [
-  /\b(super admin|admin portal|admin dashboard|admin console|admin panel|how does admin|how admin works|what can admin|admin features|manage admin|create admin|add admin)\b/,
-  /\b(rbac|role permission|permissions matrix|audit log|audit logs|white label|whitelabel|college branding|change logo|email domain)\b/,
-  /\b(bulk import|excel import|excel upload|import students|export roster|promote batch|batch promotion|auto promote)\b/,
-  /\b(add teacher|create teacher|add faculty|create faculty|delete teacher|remove faculty|edit faculty)\b/,
-  /\b(delete student|remove student|edit student|create student account|new id creation)\b/,
-  /\b(approve admission|reject admission|approve correction|approve ticket|resolve ticket|terminate session|kill session|all sessions)\b/,
-];
-
-const ADMIN_INTENTS: SonalIntent[] = [
-  {
-    id: "admin_self_name",
-    phrases: [
-      "change my name",
-      "edit my name",
-      "update my name",
-      "edit admin name",
-      "change admin name",
-      "my profile",
-      "change photo",
-      "profile photo",
-    ],
-    keywords: [
-      "my name",
-      "profile",
-      "photo",
-      "avatar",
-      "contact number",
-      "phone",
-    ],
-    answer:
-      "You can change your own name anytime no approval is needed.\n\n1. Click **My Profile** on the left menu.\n2. Click **Edit Name** inside the Personal Information box.\n3. Type your new name or phone number and click **Save Changes**.\n\nTo change your picture, click **Change Photo** under your photo.",
-    action: { label: "Go to My Profile", targetSection: "profile" },
-  },
-  {
-    id: "admin_create_student",
-    phrases: [
-      "create student",
-      "new student",
-      "add student",
-      "new id",
-      "student account",
-      "assign email",
-      "custom batch",
-    ],
-    keywords: ["student id", "create", "onboard", "password", "batch"],
-    answer:
-      "Adding a new student is super easy:\n\n1. Click **New ID Creation** on the left menu (or **+ New Student ID** at the top right).\n2. Fill in the student's name, phone number, email, course, year, and batch.\n3. Their college login email is filled in for you automatically.\n4. Click **+ Create Student Account** and share the email and password with the student.",
-    action: { label: "Go to New ID Creation", targetSection: "new_id" },
-  },
-  {
-    id: "admin_bulk_import",
-    phrases: [
-      "bulk import",
-      "excel import",
-      "excel upload",
-      "upload students",
-      "export roster",
-      "download template",
-      "xlsx",
-    ],
-    keywords: [
-      "bulk",
-      "excel",
-      "spreadsheet",
-      "csv",
-      "import",
-      "export",
-      "roster",
-      "template",
-    ],
-    answer:
-      "Want to add a whole class at once without typing one by one?\n\n1. Open **Bulk Import / Export** on the left menu.\n2. Click **Download Excel Template** to get a ready-made sheet.\n3. Paste your student list into that sheet and upload it back.\n4. Check the preview table and click **Import**. Duplicate students are skipped automatically.\n\nYou can also download your full student list as an Excel file here.",
-    action: {
-      label: "Go to Bulk Import / Export",
-      targetSection: "bulk_import",
-    },
-  },
-  {
-    id: "admin_students_promote",
-    phrases: [
-      "promote batch",
-      "auto promote",
-      "all students",
-      "edit student",
-      "delete student",
-      "remove student",
-      "repeated student",
-      "passed student",
-    ],
-    keywords: [
-      "promote",
-      "promotion",
-      "repeated",
-      "passed",
-      "student directory",
-      "filter",
-    ],
-    answer:
-      "Open **All Students** to see every student in the college.\n\n• Click any student's name to see their full profile, points, and progress.\n• Click **Edit** to fix their name, year, batch, or mark them as Repeated/Passed.\n• At the top, use **Promote Active Batch** to move an entire batch to the next year in one click (Repeated students stay in the same year).",
-    action: { label: "Go to All Students", targetSection: "all_students" },
-  },
-  {
-    id: "admin_faculty",
-    phrases: [
-      "add faculty",
-      "add teacher",
-      "create teacher",
-      "create faculty",
-      "edit faculty name",
-      "edit teacher name",
-      "assign subjects to teacher",
-      "faculty id",
-    ],
-    keywords: [
-      "faculty",
-      "teacher",
-      "staff",
-      "designation",
-      "assigned classes",
-    ],
-    answer:
-      "To add or manage teachers:\n\n1. Click **Faculty / Staff** on the left menu.\n2. Fill in the teacher's name, phone, email, and pick the nursing courses, years, and subjects they teach.\n3. Click **+ Create Faculty Account**.\n\nIn the list below, you can click **Edit Name** to fix a teacher's name anytime, or **Profile** to view their details.",
-    action: { label: "Go to Faculty / Staff", targetSection: "faculty" },
-  },
-  {
-    id: "admin_corrections",
-    phrases: [
-      "name correction",
-      "correction ticket",
-      "admission request",
-      "approve student",
-      "teacher request",
-      "pending request",
-      "approve name",
-    ],
-    keywords: [
-      "correction",
-      "ticket",
-      "request",
-      "approve",
-      "reject",
-      "pending",
-    ],
-    answer:
-      "Teachers and students cannot change their own names they send a request to you instead.\n\n1. Click **Corrections & Requests** on the left menu.\n2. On the left side, approve or reject **New Student Requests** sent by teachers.\n3. On the right side, click **Apply Name & Complete** on any student or teacher name request, and their name updates everywhere automatically.",
-    action: {
-      label: "Go to Corrections & Requests",
-      targetSection: "corrections",
-    },
-  },
-  {
-    id: "admin_notices",
-    phrases: [
-      "notice board",
-      "send notice",
-      "publish notice",
-      "marquee",
-      "announcement",
-      "circular",
-      "urgent alert",
-    ],
-    keywords: [
-      "notice",
-      "notices",
-      "circular",
-      "announcement",
-      "marquee",
-      "pinned",
-      "urgent",
-    ],
-    answer:
-      "Want to send an announcement to students or teachers?\n\n1. Click **Notice Board** on the left menu.\n2. Type a short title and your message.\n3. Choose who should see it (**Students & Faculty**, **Students Only**, or **Faculty Only**).\n4. Click **Send Notice** it will immediately scroll in the bright red bar at the top of their Dashboard.",
-    action: { label: "Go to Notice Board", targetSection: "notices" },
-  },
-  {
-    id: "admin_timetable",
-    phrases: [
-      "timetable",
-      "schedule lecture",
-      "add lecture",
-      "class schedule",
-      "cancelled lecture",
-    ],
-    keywords: ["timetable", "schedule", "lecture", "lectures", "class timing"],
-    answer:
-      "Click **Timetable** on the left menu to add class dates, timings, subjects, and assign teachers. You can also see right away if a teacher has confirmed or declined a lecture.",
-    action: { label: "Go to Timetable", targetSection: "timetable" },
-  },
-  {
-    id: "admin_subjects_materials",
-    phrases: [
-      "add subject",
-      "create subject",
-      "hide subject",
-      "study material",
-      "upload video",
-      "upload pdf",
-      "clinical case",
-    ],
-    keywords: [
-      "subject",
-      "subjects",
-      "course",
-      "material",
-      "materials",
-      "video",
-      "pdf",
-      "notes",
-      "case",
-    ],
-    answer:
-      "It takes 2 simple steps to share study content:\n\n1. Click **Subjects** to add a nursing subject (you can also Hide or Show it to students).\n2. Click **Study Material**, pick that subject, choose Video, PDF, Clinical Case, or Notes, paste your link or text, and click **Add**.",
-    action: { label: "Go to Subjects", targetSection: "subjects" },
-  },
-  {
-    id: "admin_sessions",
-    phrases: [
-      "active sessions",
-      "device tracking",
-      "terminate session",
-      "force logout",
-      "logged in devices",
-      "ip address",
-    ],
-    keywords: [
-      "session",
-      "sessions",
-      "device",
-      "devices",
-      "terminate",
-      "ip",
-      "online",
-    ],
-    answer:
-      "Click **Sessions & Devices** to see which phones and computers are currently signed into the portal. If someone forgot to sign out or a login looks strange, you can sign them out from that screen in one click.",
-    action: { label: "Go to Sessions & Devices", targetSection: "sessions" },
-  },
-  {
-    id: "admin_rbac",
-    phrases: [
-      "rbac",
-      "role permissions",
-      "add sub admin",
-      "create admin",
-      "manage roles",
-      "super admin",
-      "access control",
-    ],
-    keywords: [
-      "rbac",
-      "permission",
-      "permissions",
-      "role",
-      "roles",
-      "sub-admin",
-      "access",
-    ],
-    answer:
-      "Click **Roles & RBAC** to add other Admin staff and tick simple checkboxes to decide what each role is allowed to see, add, edit, or delete.",
-    action: { label: "Go to Roles & RBAC", targetSection: "rbac" },
-  },
-  {
-    id: "admin_audit",
-    phrases: [
-      "audit log",
-      "audit logs",
-      "activity log",
-      "security log",
-      "failed login",
-    ],
-    keywords: ["audit", "logs", "history", "monitoring", "trail"],
-    answer:
-      "Click **Audit Logs** to see a simple diary of everything important that happened in the portal like logins, failed passwords, and account updates.",
-    action: { label: "Go to Audit Logs", targetSection: "audit_logs" },
-  },
-  {
-    id: "admin_settings_logout",
-    phrases: [
-      "change password",
-      "reset password",
-      "logout",
-      "sign out",
-      "account settings",
-      "global search",
-    ],
-    keywords: [
-      "password",
-      "settings",
-      "security",
-      "logout",
-      "signout",
-      "search",
-    ],
-    answer:
-      "Click **Settings** on the left menu to change your password or update your name and phone number. To sign out safely, click **Logout** at the bottom of the left menu.",
-    action: { label: "Go to Settings", targetSection: "settings" },
-  },
-];
-
-const TEACHER_INTENTS: SonalIntent[] = [
-  {
-    id: "teacher_exam_master",
-    phrases: [
-      "create exam",
-      "exam master",
-      "online exam",
-      "question paper",
-      "4 digit code",
-      "publish exam",
-      "quiz",
-    ],
-    keywords: [
-      "exam",
-      "exams",
-      "test",
-      "quiz",
-      "pin",
-      "code",
-      "excel",
-      "template",
-    ],
-    answer:
-      "You can make a full online exam in 5 minutes using **Exam Master**:\n\n1. Click **Exam Master** on the left menu and tap **Create Exam**.\n2. Log in with your Full Name and the **Auth Code** from Zen-Tech.\n3. Download the sample Excel sheet (you can even ask ChatGPT or Gemini to fill your questions in the same format).\n4. Set the test name, timer, and Auto-Start or Manual Start, check **Preview**, and click **Publish Exam** to get your 4-digit student code.",
-    action: { label: "Go to Exam Master", targetSection: "exam_master" },
-  },
-  {
-    id: "teacher_profile",
-    phrases: [
-      "my profile",
-      "faculty id",
-      "change photo",
-      "upload photo",
-      "academic workload",
-      "assigned classes",
-      "my devices",
-    ],
-    keywords: [
-      "profile",
-      "photo",
-      "avatar",
-      "faculty id",
-      "workload",
-      "devices",
-    ],
-    answer:
-      "Click **My Profile** to check your Faculty ID, phone number, assigned classes, and recent logins. Click **Change Photo** inside the Personal Information box to upload a new picture.",
-    action: { label: "Go to My Profile", targetSection: "profile" },
-  },
-  {
-    id: "teacher_notices",
-    phrases: [
-      "send notice",
-      "post notice",
-      "notice to students",
-      "marquee",
-      "announcement",
-      "circular",
-    ],
-    keywords: [
-      "notice",
-      "notices",
-      "announcement",
-      "circular",
-      "marquee",
-      "urgent",
-      "pinned",
-    ],
-    answer:
-      "To send a message to your students:\n\n1. Click **Send Notices** on the left menu (or **+ Send Notice** at the top).\n2. Type a short title and your message.\n3. Pick the course and year (or leave it on All) and click **Send Notice**.\n\nYour message will immediately scroll in the red bar at the top of the Students' Dashboard.",
-    action: { label: "Go to Send Notices", targetSection: "notices" },
-  },
-  {
-    id: "teacher_timetable",
-    phrases: [
-      "timetable",
-      "my lectures",
-      "confirm lecture",
-      "decline lecture",
-      "cancel lecture",
-      "schedule",
-    ],
-    keywords: [
-      "timetable",
-      "lecture",
-      "lectures",
-      "confirm",
-      "decline",
-      "schedule",
-    ],
-    answer:
-      "Click **Timetable** (or **My Lectures** at the top) to see your upcoming classes. Click **Confirm** if you are taking the class, or **Decline** if you cannot make it students will see the update right away.",
-    action: { label: "Go to Timetable", targetSection: "timetable" },
-  },
-  {
-    id: "teacher_students",
-    phrases: [
-      "all students",
-      "view students",
-      "student xp",
-      "exam marks",
-      "student profile",
-      "filter students",
-    ],
-    keywords: [
-      "students",
-      "student",
-      "xp",
-      "league",
-      "marks",
-      "exam",
-      "batch",
-      "filter",
-    ],
-    answer:
-      "Click **All Students** on the left menu to find students by course, year, or batch. Click any student's name to check their progress, points, and add their exam marks.",
-    action: { label: "Go to All Students", targetSection: "all_students" },
-  },
-  {
-    id: "teacher_request_student",
-    phrases: [
-      "add new student",
-      "request student",
-      "new admission",
-      "enroll student",
-      "student request",
-    ],
-    keywords: ["request", "admission", "enroll", "add student", "new student"],
-    answer:
-      "If a new student joined your class:\n\n1. Click **Add New Student** on the left menu.\n2. Fill in their name, phone, email, course, year, and batch.\n3. Click **Send Request to Admin**.\n\nAdmin will check it and create the student's login ID.",
-    action: {
-      label: "Go to Add New Student",
-      targetSection: "request_student",
-    },
-  },
-  {
-    id: "teacher_subjects_materials",
-    phrases: [
-      "add subject",
-      "create subject",
-      "study material",
-      "upload video",
-      "upload pdf",
-      "clinical case",
-      "written notes",
-    ],
-    keywords: [
-      "subject",
-      "subjects",
-      "material",
-      "materials",
-      "video",
-      "pdf",
-      "case",
-      "notes",
-      "upload",
-    ],
-    answer:
-      "To share study content with students:\n\n1. Click **Subjects** if you need to add a new subject.\n2. Click **Study Material**, pick the subject at the top right, choose Video, PDF, Clinical Case, or Notes, paste your link or notes, and click **Add**.",
-    action: { label: "Go to Study Material", targetSection: "materials" },
-  },
-  {
-    id: "teacher_settings_logout",
-    phrases: [
-      "change password",
-      "reset password",
-      "settings",
-      "logout",
-      "sign out",
-      "search",
-    ],
-    keywords: [
-      "password",
-      "settings",
-      "security",
-      "logout",
-      "signout",
-      "search",
-    ],
-    answer:
-      "Click **Settings** on the left menu to change your password or check your name change requests. To sign out safely, click **Logout** at the bottom of the left menu.",
-    action: { label: "Go to Settings", targetSection: "settings" },
-  },
-];
-
-const STUDENT_INTENTS: SonalIntent[] = [
-  {
-    id: "student_exam_master",
-    phrases: [
-      "take exam",
-      "exam master",
-      "join exam",
-      "4 digit pin",
-      "auth pin",
-      "rules page",
-      "tic tac toe",
-      "tab switch",
-    ],
-    keywords: [
-      "exam",
-      "exams",
-      "test",
-      "quiz",
-      "pin",
-      "enrollment",
-      "rules",
-      "cheating",
-    ],
-    answer:
-      "To join your online test:\n\n1. Click **Exam Master** on the left menu and tap **Take Exam**.\n2. Type your **Full Name**, your **Roll / Enrollment No.**, and the **4-digit Auth PIN** from your teacher.\n3. Check that you see the **Rules Page** (if not, re-check your PIN).\n4. Do not switch tabs or use another device tab switching is logged and sent to your faculty. Good luck!",
-    action: { label: "Go to Exam Master", targetSection: "exam_master" },
-  },
-  {
-    id: "student_profile",
-    phrases: [
-      "my profile",
-      "roll no",
-      "roll number",
-      "change photo",
-      "upload photo",
-      "my batch",
-      "my class",
-    ],
-    keywords: [
-      "profile",
-      "roll",
-      "photo",
-      "avatar",
-      "batch",
-      "class",
-      "joined",
-    ],
-    answer:
-      "Click **My Profile** (or your name at the top right) to see your Roll Number, Batch, Class, points, and badges. To update your picture, click **Change Photo** under your photo and pick an image from your phone or computer.",
-    action: { label: "Go to My Profile", targetSection: "profile" },
-  },
-  {
-    id: "student_xp_league",
-    phrases: [
-      "earn xp",
-      "how to get xp",
-      "academic league",
-      "badges",
-      "bronze",
-      "silver",
-      "gold",
-      "platinum",
-      "points",
-    ],
-    keywords: [
-      "xp",
-      "league",
-      "badge",
-      "badges",
-      "rank",
-      "level",
-      "points",
-      "achievement",
-    ],
-    answer:
-      "Every time you finish a lesson and click **Mark as Completed**, you earn points (XP):\n\n• **+25 XP** for Videos, PDFs, or Notes.\n• **+50 XP** for Clinical Case Studies.\n\nAs your points grow (100, 500, 1000, 2000 XP), you automatically unlock new badges and move up from Bronze to Silver, Gold, and Platinum!",
-    action: { label: "Start Learning", targetSection: "modules" },
-  },
-  {
-    id: "student_modules_materials",
-    phrases: [
-      "all modules",
-      "watch video",
-      "video lectures",
-      "pdf slides",
-      "clinical cases",
-      "study notes",
-      "mark as completed",
-      "open resource",
-    ],
-    keywords: [
-      "module",
-      "modules",
-      "lesson",
-      "lessons",
-      "video",
-      "pdf",
-      "slides",
-      "case",
-      "notes",
-      "complete",
-      "study",
-    ],
-    answer:
-      "Click **All Modules** on the left menu to see all your subjects, or click **Video Lectures**, **PDF & Slides**, **Clinical Cases**, or **Study Notes** directly.\n\nWhen you finish reading or watching a lesson, click the dark **Mark as Completed** button at the top right to save your progress and earn points.",
-    action: { label: "Go to All Modules", targetSection: "modules" },
-  },
-  {
-    id: "student_timetable",
-    phrases: [
-      "timetable",
-      "class schedule",
-      "today lectures",
-      "cancelled class",
-      "lecture timing",
-    ],
-    keywords: [
-      "timetable",
-      "schedule",
-      "lecture",
-      "lectures",
-      "timing",
-      "cancelled",
-    ],
-    answer:
-      "Click **Timetable** on the left menu to check your class timings and see if any lecture has been cancelled by a teacher.",
-    action: { label: "Go to Timetable", targetSection: "timetable" },
-  },
-  {
-    id: "student_notices",
-    phrases: [
-      "where are notices",
-      "notice board",
-      "college notices",
-      "announcements",
-      "red bar",
-      "marquee",
-    ],
-    keywords: [
-      "notice",
-      "notices",
-      "announcement",
-      "circular",
-      "marquee",
-      "alert",
-    ],
-    answer:
-      "All important notices from your College and Teachers move across the **bright red bar at the top of your Dashboard**. If it moves too fast, just place your mouse over the red bar to pause it!",
-    action: { label: "Go to Dashboard", targetSection: "dashboard" },
-  },
-  {
-    id: "student_settings_logout",
-    phrases: [
-      "change password",
-      "reset password",
-      "settings",
-      "logout",
-      "sign out",
-      "active devices",
-    ],
-    keywords: [
-      "password",
-      "settings",
-      "security",
-      "logout",
-      "signout",
-      "device",
-      "devices",
-    ],
-    answer:
-      "Click **Settings** on the left menu to change your password or check your name change requests. To sign out safely, click **Logout** at the bottom of the left menu.",
-    action: { label: "Go to Settings", targetSection: "settings" },
-  },
-];
-
-export function getSonalRoleMeta(role: SonalRole) {
-  if (role === "super_admin") {
-    return {
-      title: "Sonal",
-      subtitle: "Super Admin Helper",
-      scopeLabel: "Super Admin Portal",
-    };
-  }
-  if (role === "admin") {
-    return {
-      title: "Sonal",
-      subtitle: "Admin Helper",
-      scopeLabel: "Admin Portal",
-    };
-  }
-  if (role === "teacher") {
-    return {
-      title: "Sonal",
-      subtitle: "Faculty Helper",
-      scopeLabel: "Faculty Portal",
-    };
-  }
-  return {
-    title: "Sonal",
-    subtitle: "Student Helper",
-    scopeLabel: "Student Portal",
-  };
+function matchesAny(text: string, patterns: RegExp[]): boolean {
+  return patterns.some((pattern) => pattern.test(text));
 }
 
-export function getSonalWelcome(role: SonalRole, userName: string): string {
-  const firstName = userName.trim().split(/\s+/)[0] || "there";
-  if (role === "super_admin" || role === "admin") {
-    return `Hi ${firstName}! I'm **Sonal**, your simple step-by-step portal helper. Ask me in plain words how to add students, upload an Excel sheet, send a notice, update names, or use any button here.`;
+export function getSonalRoleMeta(role: SonalRole): SonalRoleMeta {
+  switch (role) {
+    case "super_admin":
+      return {
+        label: "Super Admin",
+        title: "Sonal • Super Admin Helper",
+        subtitle: "ERP, RBAC, Sessions & Support",
+        badge: "Super Admin",
+        badgeClass: "bg-purple-100 text-[#6D28D9]",
+      };
+    case "admin":
+      return {
+        label: "Admin",
+        title: "Sonal • Admin Helper",
+        subtitle: "Admissions, Batches & ERP Guide",
+        badge: "Admin",
+        badgeClass: "bg-blue-100 text-blue-700",
+      };
+    case "teacher":
+      return {
+        label: "Faculty",
+        title: "Sonal • Faculty Helper",
+        subtitle: "Subjects, Materials & Exam Master",
+        badge: "Faculty",
+        badgeClass: "bg-indigo-100 text-indigo-700",
+      };
+    case "student":
+    default:
+      return {
+        label: "Student",
+        title: "Sonal • Student Helper",
+        subtitle: "Classes, Notes, Exams & XP Guide",
+        badge: "Student",
+        badgeClass: "bg-emerald-100 text-emerald-700",
+      };
   }
-  if (role === "teacher") {
-    return `Hi ${firstName}! I'm **Sonal**, your simple step-by-step Faculty helper. Ask me how to send a notice to students, confirm lectures, upload study material, add a new student request, or fix your name.`;
-  }
-  return `Hi ${firstName}! I'm **Sonal**, your simple step-by-step Student helper. Ask me how to watch lessons, earn points & badges, check your timetable, read college notices, or request a name fix.`;
 }
 
 export function getSonalQuickPrompts(role: SonalRole): string[] {
-  if (role === "super_admin" || role === "admin") {
+  if (role === "student") {
     return [
-      "How do I change my own name?",
-      "How to add students using Excel?",
-      "How to approve name change requests?",
-      "How to send a red bar notice?",
+      "How do I take an exam?",
+      "Where is my timetable?",
+      "How do I earn XP?",
+      "How do I fix my name?",
+      "Contact Support",
     ];
   }
   if (role === "teacher") {
     return [
-      "How do I send a notice to students?",
-      "How do I request a name change?",
-      "How to confirm or decline a lecture?",
-      "How to upload study materials?",
+      "How do I upload study material?",
+      "How do I edit or delete a subject?",
+      "How do I create an exam?",
+      "How do I confirm a lecture?",
+      "Contact Support",
     ];
   }
   return [
-    "How do I earn points and badges?",
-    "How do I fix a mistake in my name?",
-    "Where can I read college notices?",
-    "How do I complete a lesson?",
+    "How do I bulk import students?",
+    "How do I promote a batch?",
+    "How do I approve requests?",
+    "How do I manage RBAC permissions?",
+    "Contact Support",
   ];
 }
 
-export function getSonalReply(role: SonalRole, rawQuery: string): SonalReply {
-  const q = normalize(rawQuery);
+export function getSonalWelcome(
+  role: SonalRole,
+  userName?: string,
+): SonalReply {
+  const displayName = userName?.trim() ? `, ${userName.trim()}` : "";
+  const meta = getSonalRoleMeta(role);
 
-  if (!q || q.length < 2) {
+  return {
+    text: `Hi${displayName}! I am **Sonal**, your **${meta.label} Portal Helper**.\n\nAsk me in simple words where to find a button or how to finish a task in this portal.`,
+  };
+}
+
+export function getSonalReply(
+  input: string,
+  role: SonalRole,
+  userName?: string,
+): SonalReply {
+  const q = (input || "").trim().toLowerCase();
+  const displayName = userName?.trim() ? ` ${userName.trim()}` : "";
+  const meta = getSonalRoleMeta(role);
+
+  if (!q) {
     return {
-      text: "Just type your question about using this portal, or tap one of the quick buttons above.",
+      text: "Type a short question about this portal—for example, where to find your timetable, study material, or support contact.",
     };
   }
 
-  // 1. Friendly greetings
-  if (GREETING_PATTERNS.some((rx) => rx.test(q))) {
-    const meta = getSonalRoleMeta(role);
+  // Greetings
+  if (matchesAny(q, GREETING_PATTERNS)) {
     return {
-      text: `Hello! I'm **Sonal**, your **${meta.subtitle}**. Tell me what you want to do in your ${meta.scopeLabel}, and I will explain it in simple steps!`,
+      text: `Hello${displayName}! How can I help you in the **${meta.label} Portal** today?`,
     };
   }
 
-  if (THANKS_PATTERNS.some((rx) => rx.test(q))) {
+  // Thanks / Goodbye
+  if (matchesAny(q, THANKS_PATTERNS)) {
     return {
-      text: "You're very welcome! I'm always sitting in the bottom-right corner whenever you need help.",
+      text: "You're welcome! Message me anytime if you need help navigating the portal.",
     };
   }
 
-  // 2. STRICT ROLE ISOLATION GUARD (runs BEFORE intent matching)
-  const isSelfNameTicketQuery =
-    /\b(my name|name change|name correction|name fix|spelling mistake|wrong name)\b/.test(
-      q,
-    );
-  const isTeacherStudentReqQuery =
-    role === "teacher" &&
-    /\b(request student|request admin to add|add new student|new student request|student request)\b/.test(
-      q,
-    );
+  // Direct Zen-Tech Support Contact (available to all roles)
+  if (matchesAny(q, SUPPORT_PATTERNS)) {
+    return {
+      text: `Need direct technical help from the **Zen-Tech Support Team**?\n\n• **Phone / WhatsApp:** ${SUPPORT_PHONE}\n• **Email:** ${SUPPORT_EMAIL}\n\nYou can also click the **Support** button at the top right of your screen to Call, WhatsApp, or Email in one tap.`,
+    };
+  }
 
-  if (role === "student" && !isSelfNameTicketQuery) {
-    if (STUDENT_RESTRICTED_PATTERNS.some((rx) => rx.test(q))) {
+  // Out-of-Scope Blocking
+  if (matchesAny(q, OUT_OF_SCOPE_PATTERNS)) {
+    return {
+      text: "I can only help with tasks inside this **Nursing LMS & ERP Portal** (like classes, notes, exams, notices, profiles, and account settings). Please ask me a portal-related question.",
+    };
+  }
+
+  // =========================================================================
+  // ROLE: STUDENT
+  // =========================================================================
+  if (role === "student") {
+    if (
+      /\b(rbac|permission|audit log|bulk import|excel import|promote batch|create student|delete student|add faculty|terminate session|upload material|delete subject|create subject|approve ticket|send notice|publish notice)\b/.test(
+        q,
+      )
+    ) {
       return {
-        blocked: true,
-        text: "Sorry, I can only help with **Student Portal** features. Teacher and Admin tools are kept private for college staff only.",
+        text: "That action is only available to **Teachers or Administrators**. As a student, you can view modules, complete lessons for XP, check your timetable, take exams, and request name changes.",
       };
     }
+
+    if (/\b(exam|quiz|test|pin|mcq|exam master)\b/.test(q)) {
+      return {
+        text: "To take an online exam:\n1. Open **Exam Master** from the left menu.\n2. Read the exam instructions carefully.\n3. Enter your details and the **4-digit PIN** shared by your teacher.\n\n*Tip:* Stay inside the exam tab—switching tabs is logged for your teacher.",
+        action: { label: "Open Exam Master", target: "exam_master" },
+      };
+    }
+
+    if (/\b(timetable|schedule|lecture|class|cancel|timing|time)\b/.test(q)) {
+      return {
+        text: "Open **Timetable** in the left menu to see all scheduled classes and any lecture cancellation updates for your year and course.",
+        action: { label: "Open Timetable", target: "timetable" },
+      };
+    }
+
+    if (/\b(video|youtube|lecture video|recording)\b/.test(q)) {
+      return {
+        text: "Open **Video Lectures** in the left menu to watch recorded classes. Tap **Mark as Completed** after watching to earn **+25 XP**.",
+        action: { label: "Open Video Lectures", target: "video" },
+      };
+    }
+
+    if (/\b(pdf|slide|ppt|handout)\b/.test(q)) {
+      return {
+        text: "Open **PDF & Slides** in the left menu to read or download shared presentations and reference charts.",
+        action: { label: "Open PDF & Slides", target: "pdf" },
+      };
+    }
+
+    if (/\b(case|clinical|ward|care plan)\b/.test(q)) {
+      return {
+        text: "Open **Clinical Cases** in the left menu to review patient scenarios. Completing a clinical case gives you **+50 XP**.",
+        action: { label: "Open Clinical Cases", target: "case_study" },
+      };
+    }
+
+    if (/\b(note|notes|written)\b/.test(q)) {
+      return {
+        text: "Open **Study Notes** in the left menu to read written exam revision notes and checklists.",
+        action: { label: "Open Study Notes", target: "notes" },
+      };
+    }
+
+    if (/\b(module|subject|course|learn|study|complete|lesson)\b/.test(q)) {
+      return {
+        text: "Open **All Modules** in the left menu, pick a subject button at the top, choose a lesson on the right, and click **Mark as Completed** when finished to save your progress and earn XP.",
+        action: { label: "Open All Modules", target: "modules" },
+      };
+    }
+
+    if (
+      /\b(xp|point|badge|league|bronze|silver|gold|platinum|rank|achievement)\b/.test(
+        q,
+      )
+    ) {
+      return {
+        text: "You earn XP by finishing study items in your account:\n• **Lessons / Videos / PDFs / Notes:** +25 XP\n• **Clinical Cases:** +50 XP\n\nLeagues unlock at **100 XP (Bronze)**, **500 XP (Silver)**, **1,000 XP (Gold)**, and **2,000 XP (Platinum)**.\nCheck **My Profile** to view your badges and progress ring.",
+        action: { label: "Open My Profile", target: "profile" },
+      };
+    }
+
+    if (
+      /\b(name|spelling|rename|change name|wrong name|correction|ticket)\b/.test(
+        q,
+      )
+    ) {
+      return {
+        text: "Student names can only be changed by an **Admin**:\n1. Open **My Profile** (or **Settings**).\n2. Click **Request Name Change**.\n3. Type the correct spelling and tap **Submit Ticket to Admin**.\n\nYou can track whether the ticket is **Pending** or **Completed** right underneath.",
+        action: { label: "Open My Profile", target: "profile" },
+      };
+    }
+
+    if (/\b(notice|circular|announcement|marquee|alert|news)\b/.test(q)) {
+      return {
+        text: "Important circulars and urgent notices scroll across the **red-and-white Notice bar** right below the top header on your **Dashboard**.",
+        action: { label: "Go to Dashboard", target: "dashboard" },
+      };
+    }
+
+    if (
+      /\b(photo|avatar|picture|password|device|session|setting|logout|sign out)\b/.test(
+        q,
+      )
+    ) {
+      return {
+        text: "Open **Settings** in the left menu to update your profile photograph, change your password, or review your logged-in devices. To sign out, click **Logout** at the bottom of the left sidebar.",
+        action: { label: "Open Settings", target: "settings" },
+      };
+    }
+
+    if (/\b(profile|roll no|batch|email|phone|id)\b/.test(q)) {
+      return {
+        text: "Open **My Profile** (or click your name at the top right) to view your Roll Number, Batch, Email, Contact Number, League rank, Badges, and recent logins.",
+        action: { label: "Open My Profile", target: "profile" },
+      };
+    }
+
+    return {
+      text: `I can help you with **Modules, Video Lectures, PDFs, Clinical Cases, Study Notes, Exam Master, Timetable, XP/Badges, and Name Change Tickets**.\n\nIf something looks wrong on your account, contact Zen-Tech Support at **${SUPPORT_PHONE}** or **${SUPPORT_EMAIL}**.`,
+    };
+  }
+
+  // =========================================================================
+  // ROLE: TEACHER / FACULTY
+  // =========================================================================
+  if (role === "teacher") {
+    if (
+      /\b(rbac|permission|audit log|bulk import|excel import|promote batch|delete student|add faculty|delete faculty|terminate session|approve name|super admin|create admin|sub admin)\b/.test(
+        q,
+      )
+    ) {
+      return {
+        text: "That feature is restricted to **Administrators**. As Faculty, you can manage subjects and study materials, publish notices, confirm lectures, run Exam Master, view student profiles, and send new student or name-change requests to Admin.",
+      };
+    }
+
+    if (
+      /\b(upload|material|video|pdf|slide|case|note|notes|add note|add video|add pdf|edit note|delete note|edit material|delete material)\b/.test(
+        q,
+      )
+    ) {
+      return {
+        text: "To upload study materials:\n1. Open **Study Material** in the left menu.\n2. Pick a **Subject** from the top dropdown.\n3. Tap one of the **4 big cards**: **Video Lecture**, **PDF / Slides**, **Clinical Case**, or **Written Notes**.\n4. Fill in the Title, Link, and Notes, then click **Add**.\n\nScroll below to **Edit** or **Delete** any uploaded item anytime.",
+        action: { label: "Open Study Material", target: "materials" },
+      };
+    }
+
+    if (
+      /\b(subject|course|module|hide|show|live|edit subject|delete subject|create subject)\b/.test(
+        q,
+      )
+    ) {
+      return {
+        text: "Open **Subjects** in the left menu to add a new subject. On every subject card you can click **+ Materials**, **Edit** (rename/change year), **Hide / Show** (control student visibility), or **Delete** accidental subjects.",
+        action: { label: "Open Subjects", target: "subjects" },
+      };
+    }
+
+    if (/\b(exam|quiz|test|pin|mcq|exam master|excel question)\b/.test(q)) {
+      return {
+        text: "Open **Exam Master** in the left menu to create online MCQ exams using Excel, preview questions, choose Auto/Manual start, and generate the 4-digit PIN for students.",
+        action: { label: "Open Exam Master", target: "exam_master" },
+      };
+    }
+
+    if (
+      /\b(timetable|lecture|confirm|decline|cancel|schedule|class)\b/.test(q)
+    ) {
+      return {
+        text: "Open **Timetable** in the left menu to see your assigned lectures and click **Confirm** or **Decline**. Declined lectures notify students automatically.",
+        action: { label: "Open Timetable", target: "timetable" },
+      };
+    }
+
+    if (
+      /\b(notice|circular|announce|marquee|send notice|post notice)\b/.test(q)
+    ) {
+      return {
+        text: "Open **Send Notices** in the left menu to publish circulars for Students or Faculty. Active notices sync immediately to the red-and-white marquee on dashboards.",
+        action: { label: "Open Send Notices", target: "notices" },
+      };
+    }
+
+    if (
+      /\b(new student|add student|request student|admission|enroll)\b/.test(q)
+    ) {
+      return {
+        text: "Open **Add New Student** in the left menu, fill in the student's name, phone, email, course, year, and batch, then click **Send Request to Admin**. Admin verifies the details and generates their login ID.",
+        action: { label: "Open Add New Student", target: "request_student" },
+      };
+    }
+
+    if (
+      /\b(all student|student list|filter student|mark|marks|xp|league|directory)\b/.test(
+        q,
+      )
+    ) {
+      return {
+        text: "Open **All Students** in the left menu. Filter by **Class, Year, or Batch**, search by name/phone, and click any student to inspect their XP league and record exam marks.",
+        action: { label: "Open All Students", target: "all_students" },
+      };
+    }
+
+    if (
+      /\b(name|spelling|rename|change name|wrong name|correction|ticket)\b/.test(
+        q,
+      )
+    ) {
+      return {
+        text: "Faculty display names can only be updated by an **Admin**:\n1. Open **My Profile** (or **Settings**).\n2. Click **Request Name Change**.\n3. Enter the correct name and submit the ticket to Admin.",
+        action: { label: "Open My Profile", target: "profile" },
+      };
+    }
+
+    if (
+      /\b(profile|workload|photo|avatar|password|device|session|setting|logout)\b/.test(
+        q,
+      )
+    ) {
+      return {
+        text: "Use **My Profile** to check your Faculty ID, assigned classes, and recent logins, or **Settings** to change your profile photo and password.",
+        action: { label: "Open My Profile", target: "profile" },
+      };
+    }
+
+    return {
+      text: `I can help you with **Subjects (Edit/Delete), Study Materials (4-card upload), Exam Master, Timetable, Send Notices, All Students, Add New Student Requests, and Name Tickets**.\n\nFor technical issues, call/WhatsApp **${SUPPORT_PHONE}** or email **${SUPPORT_EMAIL}**.`,
+    };
+  }
+
+  // =========================================================================
+  // ROLE: ADMIN & SUPER ADMIN
+  // =========================================================================
+  if (/\b(bulk|excel|import|export|roster|csv|spreadsheet)\b/.test(q)) {
+    return {
+      text: "Open **Bulk Import / Export** in the left menu to download the 7-column Excel template, preview and upload full batches (duplicates are skipped automatically), or export your complete student roster.",
+      action: { label: "Open Bulk Import / Export", target: "bulk_import" },
+    };
   }
 
   if (
-    role === "teacher" &&
-    !isSelfNameTicketQuery &&
-    !isTeacherStudentReqQuery
+    /\b(new id|create student|add student|new student|custom batch|student id)\b/.test(
+      q,
+    )
   ) {
-    if (TEACHER_RESTRICTED_PATTERNS.some((rx) => rx.test(q))) {
-      return {
-        blocked: true,
-        text: "Sorry, I can only help with **Faculty Portal** features. Admin and Super Admin settings are kept private for Administrators only.",
-      };
-    }
-  }
-
-  // 3. STRICT OUT-OF-SCOPE GUARD
-  if (OUT_OF_SCOPE_PATTERNS.some((rx) => rx.test(q))) {
-    const meta = getSonalRoleMeta(role);
     return {
-      blocked: true,
-      text: `I'm **Sonal**, and I can only help you use the **${meta.scopeLabel}**. I cannot answer outside questions, coding, or medical/exam questions. Ask me how to use any page or button here!`,
+      text: "Open **New ID Creation** in the left menu to assign a student login email, initial password, course, year, and batch. Choose **+ Add Custom Batch Manually...** to save a new batch permanently.",
+      action: { label: "Open New ID Creation", target: "new_id" },
     };
   }
 
-  // 4. ROLE-SCOPED INTENT MATCHING
-  const intents =
-    role === "super_admin" || role === "admin"
-      ? ADMIN_INTENTS
-      : role === "teacher"
-        ? TEACHER_INTENTS
-        : STUDENT_INTENTS;
-
-  let bestIntent: SonalIntent | null = null;
-  let bestScore = 0;
-
-  for (const intent of intents) {
-    let score = 0;
-
-    for (const phrase of intent.phrases) {
-      if (q.includes(phrase)) {
-        score += 5;
-      }
-    }
-
-    for (const kw of intent.keywords) {
-      const rx = new RegExp(
-        `\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`,
-      );
-      if (rx.test(q)) {
-        score += 2;
-      }
-    }
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestIntent = intent;
-    }
-  }
-
-  if (bestIntent && bestScore >= 2) {
+  if (/\b(promote|promotion|next year|passed|repeated|batch)\b/.test(q)) {
     return {
-      text: bestIntent.answer,
-      action: bestIntent.action,
+      text: "Open **All Students** in the left menu and use the **Auto-Promote Batch** bar at the top. Select the batch and final year (**3rd Year** or **4th Year**), then click **Promote Active Batch**. Final-year students become **Passed** and **Repeated** students stay untouched.",
+      action: { label: "Open All Students", target: "all_students" },
     };
   }
 
-  // 5. STRICT FALLBACK (never guess out-of-scope queries)
-  const meta = getSonalRoleMeta(role);
-  const hint =
-    role === "super_admin" || role === "admin"
-      ? "adding students, Excel upload, teachers, notices, timetable, name requests, permissions, devices, or changing your name/password"
-      : role === "teacher"
-        ? "sending notices, confirming lectures, viewing students, adding a new student request, uploading study material, or fixing your name"
-        : "watching lessons, earning points & badges, checking timetable, reading red-bar notices, changing your photo, or fixing your name";
+  if (
+    /\b(all student|edit student|remove student|delete student|student list|filter student)\b/.test(
+      q,
+    )
+  ) {
+    return {
+      text: "Open **All Students** to search, filter by Batch or Academic Status, inspect XP/exam profiles, **Edit** records, or **Remove** accounts.",
+      action: { label: "Open All Students", target: "all_students" },
+    };
+  }
+
+  if (
+    /\b(faculty|teacher|staff|add faculty|edit teacher|remove teacher|assign class)\b/.test(
+      q,
+    )
+  ) {
+    return {
+      text: "Open **Faculty / Staff** in the left menu to create staff accounts mapped across multiple courses, years, and subjects. Use **Edit Name** or **Remove** on any row in the staff table.",
+      action: { label: "Open Faculty / Staff", target: "faculty" },
+    };
+  }
+
+  if (
+    /\b(correction|ticket|approve|reject|pending|admission request|name request|name change)\b/.test(
+      q,
+    )
+  ) {
+    return {
+      text: "Open **Corrections & Requests** in the left menu to:\n• Verify teacher-submitted **New Student Requests** and auto-generate their login ID.\n• Click **Apply Name & Complete** on Student or Faculty name correction tickets.",
+      action: { label: "Open Corrections & Requests", target: "corrections" },
+    };
+  }
+
+  if (/\b(notice|circular|announcement|pinned|marquee)\b/.test(q)) {
+    return {
+      text: "Open **Notice Board** in the left menu to publish targeted circulars for Students, Faculty, or specific years/courses. Active notices show live in the scrolling dashboard marquee.",
+      action: { label: "Open Notice Board", target: "notices" },
+    };
+  }
+
+  if (/\b(timetable|lecture|schedule|class)\b/.test(q)) {
+    return {
+      text: "Open **Timetable** in the left menu to schedule classes and monitor whether assigned faculty have confirmed or declined their lectures.",
+      action: { label: "Open Timetable", target: "timetable" },
+    };
+  }
+
+  if (/\b(subject|course|module|hide|show|publish)\b/.test(q)) {
+    return {
+      text: "Open **Subjects** to add new subjects, toggle **Live / Hidden** visibility for students, or delete subjects.",
+      action: { label: "Open Subjects", target: "subjects" },
+    };
+  }
+
+  if (/\b(material|upload|video|pdf|case|note|notes)\b/.test(q)) {
+    return {
+      text: "Open **Study Material** in the left menu, pick a subject, select Video Lecture / PDF / Clinical Case / Written Notes, enter the details, and click Add.",
+      action: { label: "Open Study Material", target: "materials" },
+    };
+  }
+
+  if (/\b(session|device|ip|force logout|terminate|online|login)\b/.test(q)) {
+    return {
+      text: "Open **Sessions & Devices** to monitor active phones and PCs (device type, browser, OS, IP address) and terminate any suspicious session immediately.",
+      action: { label: "Open Sessions & Devices", target: "sessions" },
+    };
+  }
+
+  if (/\b(rbac|role|permission|sub admin|super admin|access)\b/.test(q)) {
+    return {
+      text: "Open **Roles & RBAC** in the left menu to create sub-admins and configure View, Create, Edit, Delete, Manage, Approve, and Export permissions per module.",
+      action: { label: "Open Roles & RBAC", target: "rbac" },
+    };
+  }
+
+  if (/\b(audit|log|history|activity|trail|compliance)\b/.test(q)) {
+    return {
+      text: "Open **Audit Logs** in the left menu to review the chronological log of logins, account creations, role edits, and admin actions.",
+      action: { label: "Open Audit Logs", target: "audit_logs" },
+    };
+  }
+
+  if (/\b(profile|my name|edit name|photo|avatar|password|setting)\b/.test(q)) {
+    return {
+      text: "Open **My Profile** (or **Settings**) to update your own Administrator display name, phone number, profile photograph, or password directly without needing approval.",
+      action: { label: "Open My Profile", target: "profile" },
+    };
+  }
 
   return {
-    blocked: true,
-    text: `I can only answer questions about using your **${meta.scopeLabel}**. Try asking me about ${hint}.`,
+    text: `I can help you with **New ID Creation, Bulk Import/Export, Batch Promotion, Faculty Management, Corrections & Requests, Notice Board, Timetable, Subjects, Materials, Sessions, RBAC, and Audit Logs**.\n\nFor platform support, reach Zen-Tech at **${SUPPORT_PHONE}** or **${SUPPORT_EMAIL}**.`,
   };
 }

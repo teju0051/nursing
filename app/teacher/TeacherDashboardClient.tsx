@@ -15,6 +15,11 @@ import ImageUploadField from "@/components/ImageUploadField";
 import NoticeBoardModule from "@/components/NoticeBoardModule";
 import NoticeMarquee from "@/components/NoticeMarquee";
 import SonalChatWidget from "@/components/SonalChatWidget";
+import QuickActionsDropdown, {
+  type QuickActionItem,
+} from "@/components/QuickActionsDropdown";
+import SupportDropdown from "@/components/SupportDropdown";
+import PortalFooter from "@/components/PortalFooter";
 import type { NoticeRecord } from "@/app/actions/commercial";
 import { updateProfileAvatarAction } from "@/app/actions/security";
 import { submitNameCorrectionTicketAction } from "@/app/actions/profile";
@@ -27,9 +32,6 @@ import {
 import type { UserSessionRecord } from "@/components/SessionsModule";
 import type { TimetableEntry } from "@/app/actions/timetable";
 
-const COMPANY_LOGO_URL =
-  "https://teju0051.github.io/Assets/zentehc-remove-bg.png";
-const COMPANY_SITE_URL = "https://zen-tech.vercel.app/";
 const MGM_LOGO_URL = "https://mgmmcha.org/images/logos/mgmlogo.png";
 
 type Course = {
@@ -463,7 +465,7 @@ function TeacherNavIcon({ id }: { id: TeacherSection }) {
           strokeLinejoin="round"
         >
           <circle cx="12" cy="12" r="3" />
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
         </svg>
       );
   }
@@ -1286,6 +1288,35 @@ export default function TeacherDashboardClient({
     },
   ];
 
+  const teacherQuickActions: QuickActionItem[] = [
+    {
+      id: "request_student",
+      label: "Request New Student",
+      subtitle: "Send admission request to Admin",
+      icon: <TeacherNavIcon id="request_student" />,
+      onClick: () => setSection("request_student"),
+    },
+    {
+      id: "send_notice",
+      label: "Send Notice",
+      subtitle: "Publish circular to students",
+      badge: liveNotices.length,
+      icon: <TeacherNavIcon id="notices" />,
+      onClick: () => {
+        fetchFreshNotices();
+        setSection("notices");
+      },
+    },
+    {
+      id: "my_lectures",
+      label: "My Lectures",
+      subtitle: "Confirm or decline timetable",
+      badge: initialTimetable.length,
+      icon: <TeacherNavIcon id="timetable" />,
+      onClick: () => setSection("timetable"),
+    },
+  ];
+
   const footerLinks = [
     ...(isAdminPreview
       ? [
@@ -1406,30 +1437,15 @@ export default function TeacherDashboardClient({
           </div>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                fetchFreshNotices();
-                setSection("notices");
-              }}
-              className="hidden cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold whitespace-nowrap text-slate-800 hover:bg-slate-50 xl:inline-flex"
-            >
-              + Send Notice
-            </button>
-            <button
-              type="button"
-              onClick={() => setSection("timetable")}
-              className="hidden cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold whitespace-nowrap text-slate-800 hover:bg-slate-50 xl:inline-flex"
-            >
-              My Lectures
-            </button>
-            <button
-              type="button"
-              onClick={() => setSection("request_student")}
-              className="min-h-[38px] cursor-pointer rounded-xl bg-[#7C3AED] px-3 py-2 text-xs font-bold whitespace-nowrap text-white hover:bg-[#6D28D9] sm:px-4"
-            >
-              + Request Student
-            </button>
+            {/* Clean Quick Add Dropdown (Request Student / Send Notice / My Lectures) */}
+            <QuickActionsDropdown
+              label="Quick Add"
+              headerTitle="Faculty Quick Actions"
+              items={teacherQuickActions}
+            />
+
+            {/* Compact Support Dropdown */}
+            <SupportDropdown roleLabel="Faculty" />
 
             <button
               type="button"
@@ -3086,21 +3102,7 @@ export default function TeacherDashboardClient({
           )}
         </main>
 
-        <footer className="flex h-12 shrink-0 items-center justify-center gap-2.5 border-t border-slate-200 bg-white px-4 text-xs font-medium text-slate-600">
-          <span>Designed and developed by</span>
-          <a
-            href={COMPANY_SITE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center hover:opacity-80"
-          >
-            <img
-              src={COMPANY_LOGO_URL}
-              alt="Zen-Tech"
-              className="h-8 w-auto object-contain"
-            />
-          </a>
-        </footer>
+        <PortalFooter />
 
         <SonalChatWidget
           role="teacher"

@@ -8,7 +8,12 @@ import {
 } from "@/app/actions/commercial";
 import type { AppRole } from "@/lib/rbac-config";
 import AdminDashboardClient from "./AdminDashboardClient";
+import type { Metadata } from "next";
 
+export const metadata: Metadata = {
+  title: "Admin ERP", // Change to "Faculty Portal" or "Student LMS"
+  robots: { index: false, follow: false },
+};
 async function AdminContent() {
   const supabase = await createClient();
   const {

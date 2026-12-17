@@ -25,6 +25,11 @@ import ImageUploadField from "@/components/ImageUploadField";
 import NoticeBoardModule from "@/components/NoticeBoardModule";
 import BulkStudentImportModule from "@/components/BulkStudentImportModule";
 import SonalChatWidget from "@/components/SonalChatWidget";
+import QuickActionsDropdown, {
+  type QuickActionItem,
+} from "@/components/QuickActionsDropdown";
+import SupportDropdown from "@/components/SupportDropdown";
+import PortalFooter from "@/components/PortalFooter";
 import type { CollegeSettings, NoticeRecord } from "@/app/actions/commercial";
 import { updateProfileAvatarAction } from "@/app/actions/security";
 import {
@@ -53,9 +58,6 @@ import {
   updateStudentAccountAction,
 } from "./actions";
 
-const COMPANY_LOGO_URL =
-  "https://teju0051.github.io/Assets/zentehc-remove-bg.png";
-const COMPANY_SITE_URL = "https://zen-tech.vercel.app/";
 const CUSTOM_BATCHES_KEY = "mgm_nursing_custom_batches";
 
 const DEFAULT_COLLEGE_SETTINGS: CollegeSettings = {
@@ -65,8 +67,8 @@ const DEFAULT_COLLEGE_SETTINGS: CollegeSettings = {
   tagline: "Managing Excellence in Nursing Education",
   logo_url: "https://mgmmcha.org/images/logos/mgmlogo.png",
   primary_color: "#7C3AED",
-  email_domain: "mgmccsitcoc.com",
-  contact_email: "admin@mgmccsitcoc.com",
+  email_domain: " mgmnursing.org",
+  contact_email: "admin@ mgmnursing.org",
   contact_phone: "",
   campus_address: "Kamothe, Navi Mumbai, Maharashtra",
 };
@@ -197,7 +199,6 @@ const NURSING_DEPARTMENTS = [
 
 const ACADEMIC_YEARS = ["1st Year", "2nd Year", "3rd Year", "4th Year"];
 const SUBJECT_YEARS = [...ACADEMIC_YEARS, "All Years"];
-
 const DEFAULT_BATCHES = [
   "2024-2028",
   "2025-2029",
@@ -241,23 +242,24 @@ function slugifyEmail(name: string, domain: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9\s.]/g, "")
     .replace(/\s+/g, ".");
-  const cleanDomain = (domain || "mgmccsitcoc.com").replace(/^@/, "");
+  const cleanDomain = (domain || " mgmnursing.org").replace(/^@/, "");
   return clean ? `${clean}@${cleanDomain}` : "";
 }
 
 function NavIcon({ id }: { id: AdminSection }) {
+  const cls = "h-5 w-5 shrink-0";
+  const base = {
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+  };
   switch (id) {
     case "dashboard":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <rect x="3" y="3" width="7" height="7" rx="1.5" />
           <rect x="14" y="3" width="7" height="7" rx="1.5" />
           <rect x="14" y="14" width="7" height="7" rx="1.5" />
@@ -266,45 +268,21 @@ function NavIcon({ id }: { id: AdminSection }) {
       );
     case "profile":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
           <circle cx="12" cy="7" r="4" />
         </svg>
       );
     case "notices":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
           <path d="M13.73 21a2 2 0 0 1-3.46 0" />
         </svg>
       );
     case "timetable":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <rect x="3" y="4" width="18" height="18" rx="2" />
           <line x1="16" y1="2" x2="16" y2="6" />
           <line x1="8" y1="2" x2="8" y2="6" />
@@ -313,15 +291,7 @@ function NavIcon({ id }: { id: AdminSection }) {
       );
     case "new_id":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
           <circle cx="8.5" cy="7" r="4" />
           <line x1="20" y1="8" x2="20" y2="14" />
@@ -330,15 +300,7 @@ function NavIcon({ id }: { id: AdminSection }) {
       );
     case "bulk_import":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
           <polyline points="17 8 12 3 7 8" />
           <line x1="12" y1="3" x2="12" y2="15" />
@@ -346,15 +308,7 @@ function NavIcon({ id }: { id: AdminSection }) {
       );
     case "all_students":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
           <circle cx="9" cy="7" r="4" />
           <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
@@ -363,30 +317,14 @@ function NavIcon({ id }: { id: AdminSection }) {
       );
     case "faculty":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
           <path d="M6 12v5c3 3 9 3 12 0v-5" />
         </svg>
       );
     case "corrections":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
           <polyline points="14 2 14 8 20 8" />
           <path d="M9 15l2 2 4-4" />
@@ -394,29 +332,13 @@ function NavIcon({ id }: { id: AdminSection }) {
       );
     case "subjects":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
         </svg>
       );
     case "materials":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
           <polyline points="14 2 14 8 20 8" />
           <line x1="12" y1="18" x2="12" y2="12" />
@@ -425,15 +347,7 @@ function NavIcon({ id }: { id: AdminSection }) {
       );
     case "sessions":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <rect x="2" y="3" width="20" height="14" rx="2" />
           <line x1="8" y1="21" x2="16" y2="21" />
           <line x1="12" y1="17" x2="12" y2="21" />
@@ -441,46 +355,22 @@ function NavIcon({ id }: { id: AdminSection }) {
       );
     case "rbac":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
         </svg>
       );
     case "audit_logs":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <path d="M12 20h9" />
           <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
         </svg>
       );
     case "settings":
       return (
-        <svg
-          className="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <svg className={cls} {...base}>
           <circle cx="12" cy="12" r="3" />
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
         </svg>
       );
   }
@@ -528,16 +418,14 @@ export default function AdminDashboardClient({
   const router = useRouter();
   const supabase = createClient();
   const effectivePerms = permissions ?? fullPermissionMap();
-
   const collegeSettings = initialCollegeSettings ?? DEFAULT_COLLEGE_SETTINGS;
-  const activeEmailDomain = collegeSettings.email_domain || "mgmccsitcoc.com";
+  const activeEmailDomain = collegeSettings.email_domain || " mgmnursing.org";
 
   // Live Day, Date & 12-Hour Clock for Header
   const [liveClock, setLiveClock] = useState<{
     dayDate: string;
     time12: string;
   } | null>(null);
-
   useEffect(() => {
     const updateClock = () => {
       const now = new Date();
@@ -557,7 +445,6 @@ export default function AdminDashboardClient({
         .toUpperCase();
       setLiveClock({ dayDate, time12 });
     };
-
     updateClock();
     const timer = window.setInterval(updateClock, 1000);
     return () => window.clearInterval(timer);
@@ -572,13 +459,12 @@ export default function AdminDashboardClient({
     id: string;
   } | null>(null);
 
-  // Admin / Super Admin Own Profile State (Direct Self-Edit Without Permission Gate)
+  // Admin Own Profile State
   const defaultAdminName =
     myAdminRecord?.full_name ||
     (adminRole === "super_admin"
       ? `${collegeSettings.short_name} Super Admin`
       : `${collegeSettings.short_name} Administrator`);
-
   const [adminRecordId, setAdminRecordId] = useState<string | null>(
     myAdminRecord?.id ?? null,
   );
@@ -588,7 +474,6 @@ export default function AdminDashboardClient({
     myAdminRecord?.avatar_url || "",
   );
   const [showProfilePhotoUpload, setShowProfilePhotoUpload] = useState(false);
-
   const [isEditingAdminProfile, setIsEditingAdminProfile] = useState(false);
   const [editAdminNameInput, setEditAdminNameInput] =
     useState(defaultAdminName);
@@ -622,7 +507,6 @@ export default function AdminDashboardClient({
   const [savedCustomBatches, setSavedCustomBatches] = useState<string[]>([]);
   const [isAddingCustomBatch, setIsAddingCustomBatch] = useState(false);
   const [customBatchInput, setCustomBatchInput] = useState("");
-
   useEffect(() => {
     try {
       const raw = localStorage.getItem(CUSTOM_BATCHES_KEY);
@@ -641,7 +525,7 @@ export default function AdminDashboardClient({
       try {
         localStorage.setItem(CUSTOM_BATCHES_KEY, JSON.stringify(next));
       } catch {
-        // ignore
+        // ignore storage errors
       }
       return next;
     });
@@ -682,7 +566,7 @@ export default function AdminDashboardClient({
   >("active");
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // Direct Edit Faculty Name Modal State (Admin / Super Admin Only)
+  // Direct Edit Faculty Name Modal State
   const [editingTeacher, setEditingTeacher] = useState<TeacherRecord | null>(
     null,
   );
@@ -690,7 +574,7 @@ export default function AdminDashboardClient({
   const [editTeacherDisplayName, setEditTeacherDisplayName] = useState("");
   const [savingTeacherEdit, setSavingTeacherEdit] = useState(false);
 
-  // New Faculty Form + Multi-Class/Dept/Year/Subject Assignments
+  // New Faculty Form + Multi-Class Assignments
   const [staffFullName, setStaffFullName] = useState("");
   const [staffDisplayName, setStaffDisplayName] = useState("");
   const [staffPhone, setStaffPhone] = useState("");
@@ -737,9 +621,8 @@ export default function AdminDashboardClient({
     setAdminAvatarUrl(url);
     if (!adminRecordId) return;
     const res = await updateProfileAvatarAction("admin", adminRecordId, url);
-    if (res.error) {
-      notify("error", res.error);
-    } else {
+    if (res.error) notify("error", res.error);
+    else {
       setShowProfilePhotoUpload(false);
       notify("success", "Profile photograph updated.");
     }
@@ -749,18 +632,15 @@ export default function AdminDashboardClient({
     e.preventDefault();
     if (!editAdminNameInput.trim()) return;
     setSavingAdminProfile(true);
-
     const res = await updateOwnAdminProfileAction({
       fullName: editAdminNameInput,
       phone: editAdminPhoneInput,
     });
-
     setSavingAdminProfile(false);
     if (res.error) {
       notify("error", res.error);
       return;
     }
-
     if (res.fullName) setAdminDisplayName(res.fullName);
     if (typeof res.phone === "string") setAdminPhone(res.phone);
     if (res.adminId) setAdminRecordId(res.adminId);
@@ -773,9 +653,8 @@ export default function AdminDashboardClient({
 
   function handleStudentNameChange(val: string) {
     setStudentName(val);
-    if (!emailManuallyEdited) {
+    if (!emailManuallyEdited)
       setStudentAssignedEmail(slugifyEmail(val, activeEmailDomain));
-    }
   }
 
   async function handleCreateStudent(e: React.FormEvent) {
@@ -785,10 +664,8 @@ export default function AdminDashboardClient({
       : studentBatch;
     if (!studentName.trim() || !studentAssignedEmail.trim() || !resolvedBatch)
       return;
-
     setCreatingStudent(true);
     saveNewBatchToPresets(resolvedBatch);
-
     const finalEmail = studentAssignedEmail.includes("@")
       ? studentAssignedEmail.trim().toLowerCase()
       : `${studentAssignedEmail.trim().toLowerCase()}@${activeEmailDomain}`;
@@ -803,13 +680,11 @@ export default function AdminDashboardClient({
       courseProgram: studentProgram,
       batch: resolvedBatch,
     });
-
     setCreatingStudent(false);
     if (res.error || !res.student) {
       notify("error", res.error || "Could not create student account.");
       return;
     }
-
     setStudents((prev) => [res.student as StudentRecord, ...prev]);
     setStudentBatch(resolvedBatch);
     setIsAddingCustomBatch(false);
@@ -842,7 +717,6 @@ export default function AdminDashboardClient({
     e.preventDefault();
     if (!editingStudent) return;
     setSavingEdit(true);
-
     const res = await updateStudentAccountAction({
       id: editingStudent.id,
       fullName: editFullName,
@@ -854,13 +728,11 @@ export default function AdminDashboardClient({
       batch: editBatch,
       academicStatus: editStatus,
     });
-
     setSavingEdit(false);
     if (res.error || !res.student) {
       notify("error", res.error || "Could not update student.");
       return;
     }
-
     setStudents((prev) =>
       prev.map((s) =>
         s.id === editingStudent.id ? (res.student as StudentRecord) : s,
@@ -880,19 +752,16 @@ export default function AdminDashboardClient({
     e.preventDefault();
     if (!editingTeacher) return;
     setSavingTeacherEdit(true);
-
     const res = await updateTeacherNameByAdminAction({
       teacherId: editingTeacher.id,
       fullName: editTeacherFullName,
       displayName: editTeacherDisplayName,
     });
-
     setSavingTeacherEdit(false);
     if (res.error || !res.teacher) {
       notify("error", res.error || "Could not update faculty name.");
       return;
     }
-
     setTeachers((prev) =>
       prev.map((t) =>
         t.id === editingTeacher.id
@@ -919,15 +788,11 @@ export default function AdminDashboardClient({
     setPromoting(true);
     const res = await promoteBatchAction(promoteBatch, promoteFinalYear);
     setPromoting(false);
-
     if (res.error) {
       notify("error", res.error);
       return;
     }
-
-    if (res.students) {
-      setStudents(res.students as StudentRecord[]);
-    }
+    if (res.students) setStudents(res.students as StudentRecord[]);
     notify(
       "success",
       `Batch ${promoteBatch} updated: ${res.promotedCount} promoted, ${res.passedCount} marked Passed.`,
@@ -939,9 +804,8 @@ export default function AdminDashboardClient({
       !window.confirm(
         `Remove ${student.full_name} (${student.assigned_email}) and revoke login?`,
       )
-    ) {
+    )
       return;
-    }
     const res = await deleteStudentAccountAction(
       student.id,
       student.auth_user_id,
@@ -956,9 +820,8 @@ export default function AdminDashboardClient({
 
   function handleStaffNameChange(val: string) {
     setStaffFullName(val);
-    if (!staffEmailEdited) {
+    if (!staffEmailEdited)
       setStaffAssignedEmail(slugifyEmail(val, activeEmailDomain));
-    }
   }
 
   function addAssignmentRow() {
@@ -1001,7 +864,6 @@ export default function AdminDashboardClient({
     e.preventDefault();
     if (!staffFullName.trim() || !staffAssignedEmail.trim()) return;
     setCreatingTeacher(true);
-
     const finalEmail = staffAssignedEmail.includes("@")
       ? staffAssignedEmail.trim().toLowerCase()
       : `${staffAssignedEmail.trim().toLowerCase()}@${activeEmailDomain}`;
@@ -1016,13 +878,11 @@ export default function AdminDashboardClient({
       designation: staffDesignation,
       assignedClasses: assignments,
     });
-
     setCreatingTeacher(false);
     if (res.error || !res.teacher) {
       notify("error", res.error || "Could not create faculty account.");
       return;
     }
-
     setTeachers((prev) => [res.teacher as TeacherRecord, ...prev]);
     setStaffFullName("");
     setStaffDisplayName("");
@@ -1062,18 +922,15 @@ export default function AdminDashboardClient({
       nextStatus,
       applyName,
     );
-
     if (res.error || !res.request) {
       notify("error", res.error || "Could not update ticket.");
       return;
     }
-
     setCorrections((prev) =>
       prev.map((c) =>
         c.id === req.id ? (res.request as CorrectionRequest) : c,
       ),
     );
-
     if (res.updatedStudent) {
       setStudents((prev) =>
         prev.map((s) =>
@@ -1087,7 +944,6 @@ export default function AdminDashboardClient({
         ),
       );
     }
-
     if (res.updatedTeacher) {
       setTeachers((prev) =>
         prev.map((t) =>
@@ -1101,7 +957,6 @@ export default function AdminDashboardClient({
         ),
       );
     }
-
     notify(
       "success",
       applyName
@@ -1117,7 +972,6 @@ export default function AdminDashboardClient({
       suggestedEmail,
     );
     if (!chosenEmail) return;
-
     const chosenPass = window.prompt(
       `Set initial password for ${req.full_name}:`,
       "Student@123",
@@ -1126,7 +980,6 @@ export default function AdminDashboardClient({
       notify("error", "Password must be at least 6 characters.");
       return;
     }
-
     const res = await approveAdmissionRequestAction(
       req.id,
       chosenEmail,
@@ -1136,17 +989,14 @@ export default function AdminDashboardClient({
       notify("error", res.error);
       return;
     }
-
-    if (res.student) {
+    if (res.student)
       setStudents((prev) => [res.student as StudentRecord, ...prev]);
-    }
-    if (res.request) {
+    if (res.request)
       setAdmissionRequests((prev) =>
         prev.map((r) =>
           r.id === req.id ? (res.request as AdmissionRequest) : r,
         ),
       );
-    }
     notify(
       "success",
       `Approved! Created login ${chosenEmail} for ${req.full_name}.`,
@@ -1161,13 +1011,12 @@ export default function AdminDashboardClient({
       notify("error", res.error);
       return;
     }
-    if (res.request) {
+    if (res.request)
       setAdmissionRequests((prev) =>
         prev.map((r) =>
           r.id === req.id ? (res.request as AdmissionRequest) : r,
         ),
       );
-    }
     notify("success", `Rejected request for ${req.full_name}.`);
   }
 
@@ -1175,7 +1024,6 @@ export default function AdminDashboardClient({
     e.preventDefault();
     if (!subjectTitle.trim()) return;
     setSavingSubject(true);
-
     const { data, error } = await supabase
       .from("courses")
       .insert({
@@ -1187,7 +1035,6 @@ export default function AdminDashboardClient({
       })
       .select()
       .single();
-
     setSavingSubject(false);
     if (error || !data) {
       notify("error", "Could not create subject.");
@@ -1236,9 +1083,8 @@ export default function AdminDashboardClient({
     const remaining = courses.filter((c) => c.id !== course.id);
     setCourses(remaining);
     setLessons((prev) => prev.filter((l) => l.course_id !== course.id));
-    if (selectedCourseId === course.id) {
+    if (selectedCourseId === course.id)
       setSelectedCourseId(remaining[0]?.id ?? "");
-    }
     notify("success", `"${course.title}" deleted.`);
   }
 
@@ -1246,11 +1092,9 @@ export default function AdminDashboardClient({
     e.preventDefault();
     if (!selectedCourseId || !materialTitle.trim()) return;
     setSavingMaterial(true);
-
     const existingCount = lessons.filter(
       (l) => l.course_id === selectedCourseId,
     ).length;
-
     const { data, error } = await supabase
       .from("lessons")
       .insert({
@@ -1263,7 +1107,6 @@ export default function AdminDashboardClient({
       })
       .select()
       .single();
-
     setSavingMaterial(false);
     if (error || !data) {
       notify("error", "Could not save study material.");
@@ -1290,12 +1133,12 @@ export default function AdminDashboardClient({
     notify("success", `"${lesson.title}" removed.`);
   }
 
+  // Derived Metrics
   const liveCoursesCount = courses.filter((c) => c.is_published).length;
   const liveReadinessPct =
     courses.length > 0
       ? Math.round((liveCoursesCount / courses.length) * 100)
       : 0;
-
   const pendingNameCorrections = corrections.filter(
     (c) => c.status === "pending",
   ).length;
@@ -1311,16 +1154,17 @@ export default function AdminDashboardClient({
   ).length;
   const notesCount = lessons.filter((l) => l.content_type === "notes").length;
 
-  const yearStudentStats = useMemo(() => {
-    return ACADEMIC_YEARS.map((yr) => ({
-      year: yr,
-      students: students.filter((s) => s.academic_year === yr).length,
-      subjects: courses.filter(
-        (c) => c.academic_year === yr || c.academic_year === "All Years",
-      ).length,
-    }));
-  }, [students, courses]);
-
+  const yearStudentStats = useMemo(
+    () =>
+      ACADEMIC_YEARS.map((yr) => ({
+        year: yr,
+        students: students.filter((s) => s.academic_year === yr).length,
+        subjects: courses.filter(
+          (c) => c.academic_year === yr || c.academic_year === "All Years",
+        ).length,
+      })),
+    [students, courses],
+  );
   const maxBar = Math.max(
     4,
     ...yearStudentStats.map((y) => Math.max(y.students, y.subjects)),
@@ -1349,15 +1193,13 @@ export default function AdminDashboardClient({
   const filteredStudents = useMemo(() => {
     const q = (studentSearch || search).trim().toLowerCase();
     return students.filter((s) => {
-      if (studentBatchFilter !== "All" && s.batch !== studentBatchFilter) {
+      if (studentBatchFilter !== "All" && s.batch !== studentBatchFilter)
         return false;
-      }
       if (
         studentStatusFilter !== "All" &&
         (s.academic_status || "active") !== studentStatusFilter
-      ) {
+      )
         return false;
-      }
       if (!q) return true;
       return (
         s.full_name.toLowerCase().includes(q) ||
@@ -1379,9 +1221,8 @@ export default function AdminDashboardClient({
 
   const filteredCorrections = useMemo(() => {
     return corrections.filter((c) => {
-      if (correctionFilter !== "all" && c.status !== correctionFilter) {
+      if (correctionFilter !== "all" && c.status !== correctionFilter)
         return false;
-      }
       const q = search.trim().toLowerCase();
       if (!q) return true;
       return (
@@ -1411,16 +1252,15 @@ export default function AdminDashboardClient({
   const selectedTypeConfig =
     MATERIAL_TYPES.find((m) => m.value === materialType) || MATERIAL_TYPES[0];
 
-  // Profile Data Calculations
   const myAdminSessions = useMemo(
     () => initialSessions.filter((s) => s.user_id === authUserId),
     [initialSessions, authUserId],
   );
   const latestAdminSession = myAdminSessions[0] ?? null;
-  const distinctDeviceTypes = useMemo(() => {
-    const set = new Set(myAdminSessions.map((s) => s.device_type));
-    return Math.max(1, set.size);
-  }, [myAdminSessions]);
+  const distinctDeviceTypes = useMemo(
+    () => Math.max(1, new Set(myAdminSessions.map((s) => s.device_type)).size),
+    [myAdminSessions],
+  );
   const assignedPermissionModules = useMemo(
     () => RBAC_MODULES.filter((m) => effectivePerms[m.id]?.can_view),
     [effectivePerms],
@@ -1436,7 +1276,6 @@ export default function AdminDashboardClient({
     ? new Date(myAdminRecord.created_at).toLocaleDateString("en-GB")
     : "10/12/2026";
 
-  // Helper to identify whether a name correction ticket came from Faculty or Student
   function isTeacherTicket(req: CorrectionRequest): boolean {
     if (req.student_id) return false;
     if ((req.issue_details || "").startsWith("[Faculty")) return true;
@@ -1535,13 +1374,7 @@ export default function AdminDashboardClient({
         ]
       : []),
     ...(effectivePerms.rbac.can_view || adminRole === "super_admin"
-      ? [
-          {
-            id: "rbac",
-            label: "Roles & RBAC",
-            icon: <NavIcon id="rbac" />,
-          },
-        ]
+      ? [{ id: "rbac", label: "Roles & RBAC", icon: <NavIcon id="rbac" /> }]
       : []),
     ...(effectivePerms.audit_logs.can_view
       ? [
@@ -1554,6 +1387,39 @@ export default function AdminDashboardClient({
         ]
       : []),
     { id: "settings", label: "Settings", icon: <NavIcon id="settings" /> },
+  ];
+
+  const adminQuickActions: QuickActionItem[] = [
+    ...(effectivePerms.students.can_create
+      ? [
+          {
+            id: "new_student",
+            label: "New Student ID",
+            subtitle: "Create account & assign batch",
+            icon: <NavIcon id="new_id" />,
+            onClick: () => setSection("new_id"),
+          },
+        ]
+      : []),
+    ...(effectivePerms.faculty.can_create
+      ? [
+          {
+            id: "new_faculty",
+            label: "Add Faculty / Staff",
+            subtitle: "Assign classes & subjects",
+            icon: <NavIcon id="faculty" />,
+            onClick: () => setSection("faculty"),
+          },
+        ]
+      : []),
+    {
+      id: "notices",
+      label: "Notice Board",
+      subtitle: "Post circulars to dashboards",
+      badge: initialNotices.length,
+      icon: <NavIcon id="notices" />,
+      onClick: () => setSection("notices"),
+    },
   ];
 
   const sectionHeadings: Record<AdminSection, string> = {
@@ -1633,26 +1499,20 @@ export default function AdminDashboardClient({
             >
               ☰
             </button>
-
-            {/* Reduced Width Global Search */}
             <div className="w-full max-w-[210px] sm:max-w-[260px] xl:max-w-[300px]">
               <GlobalSearchBar
                 placeholder="Search students, faculty, subjects..."
                 onSelectResult={(item) => {
-                  if (item.openModal === "student" && item.recordId) {
+                  if (item.openModal === "student" && item.recordId)
                     setProfileStudentId(item.recordId);
-                  } else if (item.openModal === "teacher" && item.recordId) {
+                  else if (item.openModal === "teacher" && item.recordId)
                     setStaffModal({ type: "teacher", id: item.recordId });
-                  } else if (item.openModal === "admin" && item.recordId) {
+                  else if (item.openModal === "admin" && item.recordId)
                     setStaffModal({ type: "admin", id: item.recordId });
-                  } else {
-                    setSection(item.targetSection as AdminSection);
-                  }
+                  else setSection(item.targetSection as AdminSection);
                 }}
               />
             </div>
-
-            {/* Live Day, Date & 12-Hour Time Pill */}
             {liveClock && (
               <div className="hidden shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 lg:inline-flex">
                 <svg
@@ -1677,35 +1537,18 @@ export default function AdminDashboardClient({
           </div>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              onClick={() => setSection("notices")}
-              className="hidden shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold whitespace-nowrap text-slate-800 hover:bg-slate-50 xl:inline-flex"
-            >
-              Notices ({initialNotices.length})
-            </button>
-            {effectivePerms.faculty.can_create && (
-              <button
-                type="button"
-                onClick={() => setSection("faculty")}
-                className="hidden shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold whitespace-nowrap text-slate-800 hover:bg-slate-50 xl:inline-flex"
-              >
-                + Add Faculty
-              </button>
-            )}
-            {effectivePerms.students.can_create && (
-              <button
-                type="button"
-                onClick={() => setSection("new_id")}
-                className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[#7C3AED] px-3 py-2 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-[#6D28D9] sm:px-4"
-              >
-                <span>+</span>
-                <span className="hidden sm:inline">New Student ID</span>
-                <span className="sm:hidden">New ID</span>
-              </button>
-            )}
+            {/* Clean Quick Add Dropdown (New Student ID / Add Faculty / Notice Board) */}
+            <QuickActionsDropdown
+              label="Quick Add"
+              headerTitle="Admin Quick Actions"
+              items={adminQuickActions}
+            />
 
-            {/* Opens Full Admin Profile Page */}
+            {/* Compact Support Dropdown */}
+            <SupportDropdown
+              roleLabel={adminRole === "super_admin" ? "Super Admin" : "Admin"}
+            />
+
             <button
               type="button"
               onClick={() => setSection("profile")}
@@ -1741,9 +1584,7 @@ export default function AdminDashboardClient({
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
           {banner && (
             <div
-              className={`mb-5 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs font-semibold text-white sm:px-5 sm:text-sm ${
-                banner.type === "success" ? "bg-emerald-600" : "bg-red-600"
-              }`}
+              className={`mb-5 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs font-semibold text-white sm:px-5 sm:text-sm ${banner.type === "success" ? "bg-emerald-600" : "bg-red-600"}`}
             >
               <span>{banner.text}</span>
               <button
@@ -1763,11 +1604,10 @@ export default function AdminDashboardClient({
                   {sectionHeadings[section]}
                 </h1>
                 <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-                  {collegeSettings.college_name} enterprise academic and
+                  {collegeSettings.college_name} — enterprise academic and
                   security administration.
                 </p>
               </div>
-
               {section !== "dashboard" && (
                 <button
                   type="button"
@@ -1780,88 +1620,11 @@ export default function AdminDashboardClient({
             </div>
           )}
 
-          {/* =========================================================
-              FULL-PAGE ADMIN / SUPER ADMIN PROFILE VIEW
-          ========================================================= */}
+          {/* PROFILE */}
           {section === "profile" && (
             <div className="space-y-6">
-              {/* Hero Banner */}
               <div className="relative overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-r from-[#EEF2FF] via-[#E0E7FF] to-[#DBEAFE] p-6 shadow-xs sm:p-8">
                 <div className="pointer-events-none absolute -top-20 right-10 h-64 w-64 rounded-full bg-[#7C3AED]/10 blur-2xl" />
-                <div className="pointer-events-none absolute right-0 bottom-0 hidden h-full w-1/3 opacity-25 lg:block">
-                  <svg
-                    viewBox="0 0 320 180"
-                    className="h-full w-full"
-                    preserveAspectRatio="none"
-                    aria-hidden="true"
-                  >
-                    <rect
-                      x="60"
-                      y="38"
-                      width="210"
-                      height="142"
-                      rx="8"
-                      fill="#1E3A8A"
-                    />
-                    <rect
-                      x="78"
-                      y="58"
-                      width="44"
-                      height="32"
-                      rx="3"
-                      fill="#BFDBFE"
-                    />
-                    <rect
-                      x="134"
-                      y="58"
-                      width="44"
-                      height="32"
-                      rx="3"
-                      fill="#BFDBFE"
-                    />
-                    <rect
-                      x="190"
-                      y="58"
-                      width="60"
-                      height="32"
-                      rx="3"
-                      fill="#BFDBFE"
-                    />
-                    <rect
-                      x="78"
-                      y="102"
-                      width="44"
-                      height="32"
-                      rx="3"
-                      fill="#93C5FD"
-                    />
-                    <rect
-                      x="134"
-                      y="102"
-                      width="44"
-                      height="32"
-                      rx="3"
-                      fill="#93C5FD"
-                    />
-                    <rect
-                      x="190"
-                      y="102"
-                      width="60"
-                      height="78"
-                      rx="3"
-                      fill="#DBEAFE"
-                    />
-                    <rect
-                      x="20"
-                      y="74"
-                      width="46"
-                      height="106"
-                      rx="4"
-                      fill="#3B82F6"
-                    />
-                  </svg>
-                </div>
-
                 <div className="relative z-10 flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
                   <div className="flex flex-wrap items-center gap-5">
                     <div className="relative flex flex-col items-center">
@@ -1894,7 +1657,6 @@ export default function AdminDashboardClient({
                           : "Active"}
                       </span>
                     </div>
-
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
@@ -1940,7 +1702,6 @@ export default function AdminDashboardClient({
                       </div>
                     </div>
                   </div>
-
                   <button
                     type="button"
                     onClick={() => setSection("dashboard")}
@@ -1951,21 +1712,10 @@ export default function AdminDashboardClient({
                 </div>
               </div>
 
-              {/* 4 Stat Cards */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2563EB]">
-                    <svg
-                      className="h-5 w-5"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                    </svg>
+                    <NavIcon id="rbac" />
                   </div>
                   <div>
                     <p className="text-xl font-extrabold text-slate-900">
@@ -1976,22 +1726,9 @@ export default function AdminDashboardClient({
                     </p>
                   </div>
                 </div>
-
                 <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-[#7C3AED]">
-                    <svg
-                      className="h-5 w-5"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <rect x="2" y="3" width="20" height="14" rx="2" />
-                      <line x1="8" y1="21" x2="16" y2="21" />
-                      <line x1="12" y1="17" x2="12" y2="21" />
-                    </svg>
+                    <NavIcon id="sessions" />
                   </div>
                   <div>
                     <p className="text-xl font-extrabold text-slate-900">
@@ -2002,23 +1739,9 @@ export default function AdminDashboardClient({
                     </p>
                   </div>
                 </div>
-
                 <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-                    <svg
-                      className="h-5 w-5"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <rect x="3" y="4" width="18" height="18" rx="2" />
-                      <line x1="16" y1="2" x2="16" y2="6" />
-                      <line x1="8" y1="2" x2="8" y2="6" />
-                      <line x1="3" y1="10" x2="21" y2="10" />
-                    </svg>
+                    <NavIcon id="timetable" />
                   </div>
                   <div>
                     <p className="text-xl font-extrabold text-slate-900">
@@ -2029,7 +1752,6 @@ export default function AdminDashboardClient({
                     </p>
                   </div>
                 </div>
-
                 <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
                     <svg
@@ -2057,7 +1779,6 @@ export default function AdminDashboardClient({
                 </div>
               </div>
 
-              {/* Inner Sub-Nav Pills */}
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -2103,7 +1824,6 @@ export default function AdminDashboardClient({
                 </button>
               </div>
 
-              {/* Middle Grid: Personal Info (Inline Self-Edit) + Assigned Permissions */}
               <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-5">
                   <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-3">
@@ -2209,7 +1929,6 @@ export default function AdminDashboardClient({
                         </button>
                       )}
                     </div>
-
                     <div className="min-w-0 flex-1 space-y-2.5 text-xs">
                       <div>
                         <p className="text-base font-bold text-slate-900">
@@ -2241,7 +1960,7 @@ export default function AdminDashboardClient({
                             Contact Number
                           </span>
                           <span className="font-semibold text-slate-800">
-                            {adminPhone || " "}
+                            {adminPhone || "—"}
                           </span>
                         </div>
                         <div className="flex justify-between gap-2">
@@ -2255,7 +1974,6 @@ export default function AdminDashboardClient({
                       </div>
                     </div>
                   </div>
-
                   {showProfilePhotoUpload && adminRecordId && (
                     <div className="mt-4 border-t border-slate-100 pt-4">
                       <ImageUploadField
@@ -2268,7 +1986,6 @@ export default function AdminDashboardClient({
                   )}
                 </div>
 
-                {/* Assigned Permissions Card */}
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-7">
                   <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
                     <div>
@@ -2290,7 +2007,6 @@ export default function AdminDashboardClient({
                       </button>
                     )}
                   </div>
-
                   <div className="divide-y divide-slate-100">
                     {assignedPermissionModules.map((m) => {
                       const p = effectivePerms[m.id];
@@ -2303,7 +2019,6 @@ export default function AdminDashboardClient({
                         p.can_export && "Export",
                         p.can_approve && "Approve",
                       ].filter(Boolean) as string[];
-
                       const level =
                         p.can_delete && p.can_manage
                           ? {
@@ -2319,7 +2034,6 @@ export default function AdminDashboardClient({
                                 label: "View Only",
                                 cls: "bg-purple-50 text-[#6D28D9] border-purple-200",
                               };
-
                       return (
                         <div
                           key={m.id}
@@ -2345,7 +2059,6 @@ export default function AdminDashboardClient({
                 </div>
               </div>
 
-              {/* Bottom Grid: Last Login Info + Recent Activity */}
               <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-6">
                   <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
@@ -2356,7 +2069,6 @@ export default function AdminDashboardClient({
                       ● Online
                     </span>
                   </div>
-
                   {latestAdminSession ? (
                     <div className="space-y-3 text-xs">
                       <div className="flex justify-between gap-3">
@@ -2418,7 +2130,6 @@ export default function AdminDashboardClient({
                       </button>
                     )}
                   </div>
-
                   {myAdminSessions.length === 0 ? (
                     <p className="text-xs text-slate-500">
                       No recent login sessions logged yet.
@@ -2431,13 +2142,7 @@ export default function AdminDashboardClient({
                           className="flex items-start gap-3 text-xs"
                         >
                           <span
-                            className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${
-                              s.status === "active"
-                                ? "bg-emerald-500"
-                                : s.status === "terminated"
-                                  ? "bg-rose-500"
-                                  : "bg-amber-500"
-                            }`}
+                            className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${s.status === "active" ? "bg-emerald-500" : s.status === "terminated" ? "bg-rose-500" : "bg-amber-500"}`}
                           />
                           <div className="min-w-0 flex-1">
                             <p className="font-bold text-slate-900">
@@ -2461,7 +2166,6 @@ export default function AdminDashboardClient({
             </div>
           )}
 
-          {/* COMMERCIAL TABS: NOTICES & BULK IMPORT */}
           {section === "notices" && (
             <NoticeBoardModule
               role={adminRole === "super_admin" ? "super_admin" : "admin"}
@@ -2480,7 +2184,7 @@ export default function AdminDashboardClient({
             />
           )}
 
-          {/* TAB 1: DASHBOARD */}
+          {/* DASHBOARD */}
           {section === "dashboard" && (
             <div className="space-y-6">
               <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -2506,7 +2210,6 @@ export default function AdminDashboardClient({
                     </span>
                   </div>
                 </div>
-
                 <div
                   onClick={() => setSection("faculty")}
                   className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#7C3AED] p-5 text-white transition hover:scale-[1.01]"
@@ -2524,7 +2227,6 @@ export default function AdminDashboardClient({
                     </span>
                   </div>
                 </div>
-
                 <div
                   onClick={() => setSection("corrections")}
                   className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#2563EB] p-5 text-white transition hover:scale-[1.01]"
@@ -2542,7 +2244,6 @@ export default function AdminDashboardClient({
                     </span>
                   </div>
                 </div>
-
                 <div
                   onClick={() => setSection("materials")}
                   className="relative cursor-pointer overflow-hidden rounded-2xl bg-[#0EA5E9] p-5 text-white transition hover:scale-[1.01]"
@@ -2570,7 +2271,6 @@ export default function AdminDashboardClient({
                       Live subjects published to Student LMS
                     </p>
                   </div>
-
                   <div className="my-4 flex flex-col items-center">
                     <svg viewBox="0 0 180 105" className="h-36 w-52">
                       <path
@@ -2607,7 +2307,6 @@ export default function AdminDashboardClient({
                       </text>
                     </svg>
                   </div>
-
                   <div className="grid grid-cols-3 border-t border-slate-100 pt-4 text-center">
                     <div>
                       <p className="text-[11px] text-slate-400">Subjects</p>
@@ -2651,7 +2350,6 @@ export default function AdminDashboardClient({
                       </span>
                     </div>
                   </div>
-
                   <div className="grid h-48 grid-cols-4 items-end gap-3 pt-6 sm:gap-6">
                     {yearStudentStats.map((item) => {
                       const stHeight = Math.max(
@@ -2705,7 +2403,6 @@ export default function AdminDashboardClient({
                   <p className="text-xs text-slate-500">
                     Breakdown of uploaded LMS resources
                   </p>
-
                   <div className="my-5 flex items-center justify-center">
                     <svg viewBox="0 0 120 120" className="h-36 w-36">
                       <circle
@@ -2781,7 +2478,6 @@ export default function AdminDashboardClient({
                       </text>
                     </svg>
                   </div>
-
                   <div className="grid grid-cols-2 gap-2 text-xs text-slate-600">
                     <span className="flex items-center gap-1.5">
                       <span className="h-2.5 w-2.5 rounded-full bg-[#7C3AED]" />
@@ -2820,7 +2516,6 @@ export default function AdminDashboardClient({
                       View All →
                     </button>
                   </div>
-
                   {students.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center">
                       <p className="text-xs text-slate-500">
@@ -2883,7 +2578,6 @@ export default function AdminDashboardClient({
                       Open All →
                     </button>
                   </div>
-
                   {totalPendingTickets === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
                       All clear! No pending correction or admission requests.
@@ -2944,6 +2638,7 @@ export default function AdminDashboardClient({
             />
           )}
 
+          {/* NEW STUDENT ID CREATION */}
           {section === "new_id" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
@@ -2973,7 +2668,6 @@ export default function AdminDashboardClient({
                   </button>
                 </div>
               </div>
-
               <form onSubmit={handleCreateStudent} className="space-y-4">
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                   <div>
@@ -3016,7 +2710,6 @@ export default function AdminDashboardClient({
                     />
                   </div>
                 </div>
-
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
                   <div className="md:col-span-2">
                     <label className="mb-1.5 block text-xs font-bold text-slate-700">
@@ -3080,7 +2773,6 @@ export default function AdminDashboardClient({
                     </select>
                   </div>
                 </div>
-
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                   <div>
                     <label className="mb-1.5 block text-xs font-bold text-slate-700">
@@ -3089,9 +2781,9 @@ export default function AdminDashboardClient({
                     <select
                       value={isAddingCustomBatch ? "__custom__" : studentBatch}
                       onChange={(e) => {
-                        if (e.target.value === "__custom__") {
+                        if (e.target.value === "__custom__")
                           setIsAddingCustomBatch(true);
-                        } else {
+                        else {
                           setIsAddingCustomBatch(false);
                           setStudentBatch(e.target.value);
                         }
@@ -3108,7 +2800,6 @@ export default function AdminDashboardClient({
                       </option>
                     </select>
                   </div>
-
                   {isAddingCustomBatch && (
                     <div className="md:col-span-2">
                       <label className="mb-1.5 block text-xs font-bold text-[#6D28D9]">
@@ -3125,7 +2816,6 @@ export default function AdminDashboardClient({
                     </div>
                   )}
                 </div>
-
                 <button
                   type="submit"
                   disabled={creatingStudent}
@@ -3139,6 +2829,7 @@ export default function AdminDashboardClient({
             </div>
           )}
 
+          {/* ALL STUDENTS */}
           {section === "all_students" && (
             <div className="space-y-6">
               <div className="rounded-2xl border border-purple-200 bg-[#F4F0FF]/50 p-4 sm:p-5">
@@ -3148,13 +2839,12 @@ export default function AdminDashboardClient({
                       Auto-Promote Batch to Next Academic Year
                     </h2>
                     <p className="text-xs text-slate-600">
-                      Promotes all <strong>Active</strong> students in the
-                      selected batch automatically. Final-year students are
-                      marked <strong>Passed</strong>; students marked{" "}
-                      <strong>Repeated</strong> stay untouched.
+                      Promotes all <strong>Active</strong> students
+                      automatically. Final-year students are marked{" "}
+                      <strong>Passed</strong>; <strong>Repeated</strong>{" "}
+                      students stay untouched.
                     </p>
                   </div>
-
                   <div className="flex flex-wrap items-center gap-2.5">
                     <select
                       value={promoteBatch}
@@ -3167,7 +2857,6 @@ export default function AdminDashboardClient({
                         </option>
                       ))}
                     </select>
-
                     <select
                       value={promoteFinalYear}
                       onChange={(e) =>
@@ -3184,7 +2873,6 @@ export default function AdminDashboardClient({
                         3-Year Course (3rd Year Final)
                       </option>
                     </select>
-
                     <button
                       type="button"
                       disabled={promoting}
@@ -3205,10 +2893,9 @@ export default function AdminDashboardClient({
                     </h2>
                     <p className="text-xs text-slate-500">
                       Click any student&apos;s name or Profile button to view
-                      their XP, league, academic progress, and exam history.
+                      XP, league, academic progress, and exam history.
                     </p>
                   </div>
-
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
@@ -3272,13 +2959,13 @@ export default function AdminDashboardClient({
                         <td className="px-4 py-3 font-mono text-xs font-bold text-[#6D28D9]">
                           students@{activeEmailDomain}
                         </td>
-                        <td className="px-4 py-3 text-xs text-slate-500"> </td>
+                        <td className="px-4 py-3 text-xs text-slate-500">—</td>
                         <td className="px-4 py-3">
                           <span className="rounded-md bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">
                             All Years • Testing
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-xs text-slate-400"> </td>
+                        <td className="px-4 py-3 text-xs text-slate-400">—</td>
                         <td className="px-4 py-3">
                           <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-[11px] font-bold uppercase text-slate-600">
                             Test
@@ -3288,7 +2975,6 @@ export default function AdminDashboardClient({
                           Built-in
                         </td>
                       </tr>
-
                       {filteredStudents.length === 0 ? (
                         <tr>
                           <td
@@ -3347,13 +3033,7 @@ export default function AdminDashboardClient({
                               </td>
                               <td className="px-4 py-3">
                                 <span
-                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
-                                    status === "passed"
-                                      ? "bg-emerald-100 text-emerald-800"
-                                      : status === "repeated"
-                                        ? "bg-amber-100 text-amber-800"
-                                        : "bg-blue-100 text-blue-800"
-                                  }`}
+                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${status === "passed" ? "bg-emerald-100 text-emerald-800" : status === "repeated" ? "bg-amber-100 text-amber-800" : "bg-blue-100 text-blue-800"}`}
                                 >
                                   {status}
                                 </span>
@@ -3398,6 +3078,7 @@ export default function AdminDashboardClient({
             </div>
           )}
 
+          {/* FACULTY */}
           {section === "faculty" && (
             <div className="space-y-6">
               {effectivePerms.faculty.can_create && (
@@ -3411,7 +3092,6 @@ export default function AdminDashboardClient({
                       departments, years, and subjects.
                     </p>
                   </div>
-
                   <form onSubmit={handleCreateTeacher} className="space-y-5">
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                       <div>
@@ -3456,7 +3136,6 @@ export default function AdminDashboardClient({
                         />
                       </div>
                     </div>
-
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
                       <div>
                         <label className="mb-1.5 block text-xs font-bold text-slate-700">
@@ -3534,7 +3213,6 @@ export default function AdminDashboardClient({
                           + Add Another Class / Dept
                         </button>
                       </div>
-
                       <div className="space-y-3">
                         {assignments.map((row, idx) => (
                           <div
@@ -3559,7 +3237,6 @@ export default function AdminDashboardClient({
                                 ))}
                               </select>
                             </div>
-
                             <div className="md:col-span-4">
                               <label className="mb-1 block text-[11px] font-bold text-slate-500">
                                 Years Taught (Select Multiple)
@@ -3574,11 +3251,7 @@ export default function AdminDashboardClient({
                                       onClick={() =>
                                         toggleAssignmentYear(idx, yr)
                                       }
-                                      className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
-                                        selected
-                                          ? "bg-[#7C3AED] text-white"
-                                          : "border border-slate-200 bg-slate-50 text-slate-600"
-                                      }`}
+                                      className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${selected ? "bg-[#7C3AED] text-white" : "border border-slate-200 bg-slate-50 text-slate-600"}`}
                                     >
                                       {yr}
                                     </button>
@@ -3586,7 +3259,6 @@ export default function AdminDashboardClient({
                                 })}
                               </div>
                             </div>
-
                             <div className="md:col-span-4">
                               <label className="mb-1 block text-[11px] font-bold text-slate-500">
                                 Subjects (Comma separated)
@@ -3601,7 +3273,6 @@ export default function AdminDashboardClient({
                                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#7C3AED]"
                               />
                             </div>
-
                             <div className="flex justify-end md:col-span-1">
                               {assignments.length > 1 && (
                                 <button
@@ -3695,7 +3366,7 @@ export default function AdminDashboardClient({
                                     >
                                       <strong>{a.department}</strong> (
                                       {a.years.join(", ")})
-                                      {a.subjects ? `   ${a.subjects}` : ""}
+                                      {a.subjects ? ` — ${a.subjects}` : ""}
                                     </div>
                                   ))}
                                 </div>
@@ -3744,6 +3415,7 @@ export default function AdminDashboardClient({
             </div>
           )}
 
+          {/* CORRECTIONS & ADMISSION REQUESTS */}
           {section === "corrections" && (
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
               <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
@@ -3755,7 +3427,6 @@ export default function AdminDashboardClient({
                   Verify teacher-submitted student details and click Approve to
                   generate their login ID automatically.
                 </p>
-
                 {admissionRequests.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
                     No new student requests from faculty yet.
@@ -3770,13 +3441,7 @@ export default function AdminDashboardClient({
                         <div>
                           <div className="flex items-center gap-2">
                             <span
-                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                                req.status === "pending"
-                                  ? "bg-amber-100 text-amber-800"
-                                  : req.status === "approved"
-                                    ? "bg-emerald-100 text-emerald-800"
-                                    : "bg-red-100 text-red-700"
-                              }`}
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${req.status === "pending" ? "bg-amber-100 text-amber-800" : req.status === "approved" ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-700"}`}
                             >
                               {req.status}
                             </span>
@@ -3797,7 +3462,6 @@ export default function AdminDashboardClient({
                             </p>
                           )}
                         </div>
-
                         {req.status === "pending" &&
                           effectivePerms.corrections.can_approve && (
                             <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -3831,29 +3495,22 @@ export default function AdminDashboardClient({
                       {filteredCorrections.length})
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Only Administrators can approve and apply name changes for
-                      students and faculty.
+                      Only Administrators can approve and apply name changes.
                     </p>
                   </div>
-
                   <div className="flex items-center gap-1.5">
                     {(["all", "pending", "completed"] as const).map((tab) => (
                       <button
                         key={tab}
                         type="button"
                         onClick={() => setCorrectionFilter(tab)}
-                        className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold capitalize transition ${
-                          correctionFilter === tab
-                            ? "bg-[#7C3AED] text-white"
-                            : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                        }`}
+                        className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold capitalize transition ${correctionFilter === tab ? "bg-[#7C3AED] text-white" : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
                       >
                         {tab}
                       </button>
                     ))}
                   </div>
                 </div>
-
                 {filteredCorrections.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
                     No name correction tickets in this view.
@@ -3870,20 +3527,12 @@ export default function AdminDashboardClient({
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
                               <span
-                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                                  req.status === "pending"
-                                    ? "bg-amber-100 text-amber-800"
-                                    : "bg-emerald-100 text-emerald-800"
-                                }`}
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${req.status === "pending" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}
                               >
                                 {req.status}
                               </span>
                               <span
-                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                                  fromFaculty
-                                    ? "bg-blue-100 text-blue-800"
-                                    : "bg-purple-100 text-[#6D28D9]"
-                                }`}
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${fromFaculty ? "bg-blue-100 text-blue-800" : "bg-purple-100 text-[#6D28D9]"}`}
                               >
                                 {fromFaculty ? "Faculty" : "Student"}
                               </span>
@@ -3901,7 +3550,6 @@ export default function AdminDashboardClient({
                                 : ""}
                             </p>
                           </div>
-
                           <div className="flex flex-wrap items-center gap-2 pt-1">
                             {req.status === "pending" ? (
                               <>
@@ -3953,6 +3601,7 @@ export default function AdminDashboardClient({
             </div>
           )}
 
+          {/* SUBJECTS */}
           {section === "subjects" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <h2 className="text-base font-bold text-slate-900">
@@ -3961,7 +3610,6 @@ export default function AdminDashboardClient({
               <p className="mb-4 text-xs text-slate-500">
                 Create a subject and control whether it is visible to students.
               </p>
-
               {effectivePerms.courses.can_create && (
                 <form
                   onSubmit={handleCreateSubject}
@@ -4006,7 +3654,6 @@ export default function AdminDashboardClient({
                   </button>
                 </form>
               )}
-
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {filteredCourses.map((course) => {
                   const count = lessons.filter(
@@ -4017,11 +3664,7 @@ export default function AdminDashboardClient({
                     <div
                       key={course.id}
                       onClick={() => setSelectedCourseId(course.id)}
-                      className={`cursor-pointer rounded-xl border p-4 transition ${
-                        isSelected
-                          ? "border-[#7C3AED] bg-[#F4F0FF]/40"
-                          : "border-slate-200 bg-white hover:border-slate-300"
-                      }`}
+                      className={`cursor-pointer rounded-xl border p-4 transition ${isSelected ? "border-[#7C3AED] bg-[#F4F0FF]/40" : "border-slate-200 bg-white hover:border-slate-300"}`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -4034,16 +3677,11 @@ export default function AdminDashboardClient({
                           </p>
                         </div>
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                            course.is_published
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-slate-200 text-slate-700"
-                          }`}
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${course.is_published ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-700"}`}
                         >
                           {course.is_published ? "Live" : "Hidden"}
                         </span>
                       </div>
-
                       <div className="mt-3 flex items-center gap-2">
                         {effectivePerms.courses.can_edit && (
                           <button
@@ -4090,6 +3728,7 @@ export default function AdminDashboardClient({
             </div>
           )}
 
+          {/* STUDY MATERIALS */}
           {section === "materials" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -4102,7 +3741,6 @@ export default function AdminDashboardClient({
                     link or notes.
                   </p>
                 </div>
-
                 <select
                   value={selectedCourseId}
                   onChange={(e) => setSelectedCourseId(e.target.value)}
@@ -4119,7 +3757,6 @@ export default function AdminDashboardClient({
                   )}
                 </select>
               </div>
-
               {effectivePerms.materials.can_create && (
                 <>
                   <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -4128,17 +3765,12 @@ export default function AdminDashboardClient({
                         key={item.value}
                         type="button"
                         onClick={() => setMaterialType(item.value)}
-                        className={`cursor-pointer rounded-xl border px-3 py-3 text-center text-xs font-bold transition ${
-                          materialType === item.value
-                            ? "border-[#7C3AED] bg-[#F4F0FF] text-[#5B21B6]"
-                            : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
-                        }`}
+                        className={`cursor-pointer rounded-xl border px-3 py-3 text-center text-xs font-bold transition ${materialType === item.value ? "border-[#7C3AED] bg-[#F4F0FF] text-[#5B21B6]" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"}`}
                       >
                         {item.label}
                       </button>
                     ))}
                   </div>
-
                   <form onSubmit={handleAddMaterial} className="space-y-3">
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                       <input
@@ -4179,7 +3811,6 @@ export default function AdminDashboardClient({
                   </form>
                 </>
               )}
-
               {activeSubject && (
                 <div className="mt-6 border-t border-slate-100 pt-5">
                   <h3 className="mb-3 text-xs font-bold tracking-wider text-slate-400 uppercase">
@@ -4282,7 +3913,6 @@ export default function AdminDashboardClient({
 
           {section === "settings" && (
             <div className="space-y-6">
-              {/* Direct Name & Contact Edit Card for Admin / Super Admin */}
               <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
                 <div className="mb-4 border-b border-slate-100 pb-3">
                   <h2 className="text-base font-bold text-slate-900">
@@ -4333,7 +3963,6 @@ export default function AdminDashboardClient({
                   </div>
                 </form>
               </div>
-
               <AccountSettingsPanel
                 role={adminRole}
                 recordId={adminRecordId}
@@ -4351,21 +3980,7 @@ export default function AdminDashboardClient({
           )}
         </main>
 
-        <footer className="flex h-12 shrink-0 items-center justify-center gap-2.5 border-t border-slate-200 bg-white px-4 text-xs font-medium text-slate-600">
-          <span>Designed and developed by</span>
-          <a
-            href={COMPANY_SITE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center hover:opacity-80"
-          >
-            <img
-              src={COMPANY_LOGO_URL}
-              alt="Zen-Tech"
-              className="h-8 w-auto object-contain"
-            />
-          </a>
-        </footer>
+        <PortalFooter />
 
         <SonalChatWidget
           role={adminRole === "super_admin" ? "super_admin" : "admin"}
@@ -4380,7 +3995,6 @@ export default function AdminDashboardClient({
         onClose={() => setProfileStudentId(null)}
         onXpUpdated={() => router.refresh()}
       />
-
       <StaffProfileModal
         staffType={staffModal?.type ?? null}
         recordOrAuthId={staffModal?.id ?? null}
@@ -4394,7 +4008,7 @@ export default function AdminDashboardClient({
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
-                  Edit Student &amp; Academic Status
+                  Edit Student Record
                 </h2>
                 <p className="font-mono text-xs text-[#6D28D9]">
                   {editingStudent.assigned_email}
@@ -4408,45 +4022,43 @@ export default function AdminDashboardClient({
                 ✕
               </button>
             </div>
-
             <form onSubmit={handleSaveStudentEdit} className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
-                    Official Full Name *
+                    Full Name *
                   </label>
                   <input
                     type="text"
                     required
                     value={editFullName}
                     onChange={(e) => setEditFullName(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
-                    LMS Display Name *
+                    Display Name *
                   </label>
                   <input
                     type="text"
                     required
                     value={editDisplayName}
                     onChange={(e) => setEditDisplayName(e.target.value)}
-                    className="w-full rounded-xl border border-purple-300 bg-[#F4F0FF]/50 px-3 py-2 text-sm font-semibold text-[#5B21B6]"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
                   />
                 </div>
               </div>
-
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
-                    Phone
+                    Phone Number
                   </label>
                   <input
                     type="tel"
                     value={editPhone}
                     onChange={(e) => setEditPhone(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
                   />
                 </div>
                 <div>
@@ -4457,24 +4069,23 @@ export default function AdminDashboardClient({
                     type="email"
                     value={editPersonalEmail}
                     onChange={(e) => setEditPersonalEmail(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
                   />
                 </div>
               </div>
-
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
-                    Nursing Course
+                    Course
                   </label>
                   <select
                     value={editProgram}
                     onChange={(e) => setEditProgram(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-900"
                   >
-                    {NURSING_PROGRAMS.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
+                    {NURSING_PROGRAMS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
                       </option>
                     ))}
                   </select>
@@ -4486,55 +4097,46 @@ export default function AdminDashboardClient({
                   <select
                     value={editYear}
                     onChange={(e) => setEditYear(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-900"
                   >
-                    {ACADEMIC_YEARS.map((yr) => (
-                      <option key={yr} value={yr}>
-                        {yr}
+                    {ACADEMIC_YEARS.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-bold text-slate-700">
-                    Batch (Migrate if repeated)
+                    Status
                   </label>
                   <select
-                    value={editBatch}
-                    onChange={(e) => setEditBatch(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900"
+                    value={editStatus}
+                    onChange={(e) =>
+                      setEditStatus(
+                        e.target.value as "active" | "passed" | "repeated",
+                      )
+                    }
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-900"
                   >
-                    {availableBatches.map((b) => (
-                      <option key={b} value={b}>
-                        {b}
-                      </option>
-                    ))}
+                    <option value="active">Active</option>
+                    <option value="passed">Passed</option>
+                    <option value="repeated">Repeated</option>
                   </select>
                 </div>
               </div>
-
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
-                  Academic Status
+                  Batch
                 </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(["active", "repeated", "passed"] as const).map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => setEditStatus(st)}
-                      className={`cursor-pointer rounded-xl border py-2 text-xs font-bold capitalize ${
-                        editStatus === st
-                          ? "border-[#7C3AED] bg-[#F4F0FF] text-[#5B21B6]"
-                          : "border-slate-200 bg-white text-slate-600"
-                      }`}
-                    >
-                      {st}
-                    </button>
-                  ))}
-                </div>
+                <input
+                  type="text"
+                  value={editBatch}
+                  onChange={(e) => setEditBatch(e.target.value)}
+                  placeholder="e.g., 2026-2030"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                />
               </div>
-
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -4556,7 +4158,7 @@ export default function AdminDashboardClient({
         </div>
       )}
 
-      {/* EDIT FACULTY NAME MODAL (ADMIN / SUPER ADMIN ONLY) */}
+      {/* EDIT FACULTY NAME MODAL */}
       {editingTeacher && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
@@ -4577,11 +4179,10 @@ export default function AdminDashboardClient({
                 ✕
               </button>
             </div>
-
             <form onSubmit={handleSaveTeacherNameEdit} className="space-y-4">
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
-                  Official Full Name *
+                  Full Name *
                 </label>
                 <input
                   type="text"
@@ -4589,13 +4190,12 @@ export default function AdminDashboardClient({
                   minLength={2}
                   value={editTeacherFullName}
                   onChange={(e) => setEditTeacherFullName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
                 />
               </div>
-
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
-                  Portal Display Name *
+                  Display Name *
                 </label>
                 <input
                   type="text"
@@ -4603,10 +4203,9 @@ export default function AdminDashboardClient({
                   minLength={2}
                   value={editTeacherDisplayName}
                   onChange={(e) => setEditTeacherDisplayName(e.target.value)}
-                  className="w-full rounded-xl border border-purple-300 bg-[#F4F0FF]/50 px-3.5 py-2 text-sm font-semibold text-[#5B21B6] outline-none focus:border-[#7C3AED]"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#7C3AED]"
                 />
               </div>
-
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"

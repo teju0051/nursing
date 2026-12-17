@@ -13,6 +13,8 @@ import AccountSettingsPanel from "@/components/AccountSettingsPanel";
 import ImageUploadField from "@/components/ImageUploadField";
 import NoticeMarquee from "@/components/NoticeMarquee";
 import SonalChatWidget from "@/components/SonalChatWidget";
+import SupportDropdown from "@/components/SupportDropdown";
+import PortalFooter from "@/components/PortalFooter";
 import type { NoticeRecord } from "@/app/actions/commercial";
 import { updateProfileAvatarAction } from "@/app/actions/security";
 import { submitNameCorrectionTicketAction } from "@/app/actions/profile";
@@ -26,9 +28,6 @@ import {
 import type { UserSessionRecord } from "@/components/SessionsModule";
 import type { TimetableEntry } from "@/app/actions/timetable";
 
-const COMPANY_LOGO_URL =
-  "https://teju0051.github.io/Assets/zentehc-remove-bg.png";
-const COMPANY_SITE_URL = "https://zen-tech.vercel.app/";
 const MGM_LOGO_URL = "https://mgmmcha.org/images/logos/mgmlogo.png";
 const LEGACY_PROGRESS_KEY = "mgm_lms_completed_lessons";
 
@@ -1095,7 +1094,7 @@ export default function StudentLmsClient({
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2.5 sm:gap-4">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setActiveNav("modules")}
@@ -1103,6 +1102,9 @@ export default function StudentLmsClient({
             >
               <span>Start Learning →</span>
             </button>
+
+            {/* Compact Support Dropdown */}
+            <SupportDropdown roleLabel="Student" />
 
             <button
               type="button"
@@ -1136,7 +1138,7 @@ export default function StudentLmsClient({
           </div>
         </header>
 
-        {/* RED/WHITE SCROLLING NOTICE MARQUEE   DASHBOARD ONLY (LIVE SYNCED) */}
+        {/* RED/WHITE SCROLLING NOTICE MARQUEE — DASHBOARD ONLY (LIVE SYNCED) */}
         {activeNav === "dashboard" && (
           <NoticeMarquee notices={studentMarqueeNotices} label="NOTICE" />
         )}
@@ -1188,7 +1190,7 @@ export default function StudentLmsClient({
                       ? "Real-time lecture schedule and cancellation alerts for your class."
                       : activeNav === "exam_master"
                         ? "Read the exam instructions and launch the Exam Master portal."
-                        : "MGM Nursing LMS   track your progress, watch lectures, and study clinical cases."}
+                        : "MGM Nursing LMS — track your progress, watch lectures, and study clinical cases."}
                 </p>
               </div>
 
@@ -2156,7 +2158,7 @@ export default function StudentLmsClient({
                           Email Address
                         </span>
                         <span className="truncate font-mono font-semibold text-[#6D28D9]">
-                          {studentEmail || " "}
+                          {studentEmail || "—"}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-3 py-2">
@@ -2164,7 +2166,7 @@ export default function StudentLmsClient({
                           Contact Number
                         </span>
                         <span className="font-semibold text-slate-800">
-                          {studentPhone || " "}
+                          {studentPhone || "—"}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-3 py-2 last:pb-0">
@@ -2697,21 +2699,7 @@ export default function StudentLmsClient({
             )}
         </main>
 
-        <footer className="flex h-12 shrink-0 items-center justify-center gap-2.5 border-t border-slate-200 bg-white px-4 text-xs font-medium text-slate-600">
-          <span>Designed and developed by</span>
-          <a
-            href={COMPANY_SITE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center hover:opacity-80"
-          >
-            <img
-              src={COMPANY_LOGO_URL}
-              alt="Zen-Tech"
-              className="h-8 w-auto object-contain"
-            />
-          </a>
-        </footer>
+        <PortalFooter />
 
         <SonalChatWidget
           role="student"
