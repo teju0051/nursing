@@ -1,14 +1,13 @@
 import type { MetadataRoute } from "next";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_SHORT_NAME } from "@/lib/seo";
 
-const MGM_LOGO_URL = "https://mgmmcha.org/images/logos/mgmlogo.png";
-
 export default function manifest(): MetadataRoute.Manifest {
   return {
+    id: "/login",
     name: SITE_NAME,
     short_name: SITE_SHORT_NAME,
     description: SITE_DESCRIPTION,
-    start_url: "/",
+    start_url: "/login",
     scope: "/",
     display: "standalone",
     orientation: "any",
@@ -16,16 +15,22 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#7C3AED",
     icons: [
       {
-        src: MGM_LOGO_URL,
+        src: "/pwa-icons/icon-192.png",
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: MGM_LOGO_URL,
+        src: "/pwa-icons/icon-512.png",
         sizes: "512x512",
         type: "image/png",
         purpose: "any",
+      },
+      {
+        src: "/pwa-icons/icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable",
       },
     ],
     shortcuts: [
@@ -33,19 +38,37 @@ export default function manifest(): MetadataRoute.Manifest {
         name: "Student LMS",
         short_name: "Student",
         url: "/student",
-        icons: [{ src: MGM_LOGO_URL, sizes: "192x192", type: "image/png" }],
+        icons: [
+          {
+            src: "/pwa-icons/icon-192.png",
+            sizes: "192x192",
+            type: "image/png",
+          },
+        ],
       },
       {
         name: "Faculty Portal",
         short_name: "Faculty",
         url: "/teacher",
-        icons: [{ src: MGM_LOGO_URL, sizes: "192x192", type: "image/png" }],
+        icons: [
+          {
+            src: "/pwa-icons/icon-192.png",
+            sizes: "192x192",
+            type: "image/png",
+          },
+        ],
       },
       {
         name: "Admin ERP",
         short_name: "Admin",
         url: "/admin",
-        icons: [{ src: MGM_LOGO_URL, sizes: "192x192", type: "image/png" }],
+        icons: [
+          {
+            src: "/pwa-icons/icon-192.png",
+            sizes: "192x192",
+            type: "image/png",
+          },
+        ],
       },
     ],
   };

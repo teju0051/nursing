@@ -6,9 +6,10 @@ import {
   createTrackedSessionAction,
   logFailedLoginAction,
 } from "@/app/actions/security";
+import LoginAppBanner from "@/components/LoginAppBanner";
 
 const REMEMBER_KEY = "mgm_lms_remembered_username";
-const INTERNAL_EMAIL_DOMAIN = " mgmnursing.org";
+const INTERNAL_EMAIL_DOMAIN = "mgmnursing.org";
 const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "2.1.11";
 
 const MGM_LOGO_URL = "https://mgmmcha.org/images/logos/mgmlogo.png";
@@ -105,6 +106,9 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-screen w-full flex-col overflow-x-hidden bg-white text-slate-900">
+      {/* Top App Availability Notification Bar (Mobile & PC, /login only) */}
+      <LoginAppBanner />
+
       {/* Main Split Workspace */}
       <div className="relative flex w-full flex-1 overflow-hidden">
         {/* LEFT SIDE: Soft Purple Geometric Backdrop + MGM Logo + Illustration */}
@@ -318,7 +322,7 @@ export default function LoginPage() {
                   disabled={loading}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="username@ mgmnursing.org"
+                  placeholder="username@mgmnursing.org"
                   className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/20 disabled:bg-slate-50"
                 />
               </div>
