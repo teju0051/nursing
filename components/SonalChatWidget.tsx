@@ -19,8 +19,30 @@ type ChatMessage = {
   time: string;
 };
 
-function renderFormattedText(text: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+function normalizeMessageText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value == null) return "";
+  if (Array.isArray(value)) {
+    return value.map(normalizeMessageText).filter(Boolean).join("\n");
+  }
+  if (typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    const candidate =
+      obj.text ??
+      obj.reply ??
+      obj.message ??
+      obj.answer ??
+      obj.content ??
+      obj.response;
+    if (typeof candidate === "string") return candidate;
+    return "";
+  }
+  return String(value);
+}
+
+function renderFormattedText(text: unknown) {
+  const safeText = normalizeMessageText(text);
+  const parts = safeText.split(/(\*\*[^*]+\*\*)/g);
   return parts.map((part, idx) => {
     if (part.startsWith("**") && part.endsWith("**")) {
       return (
@@ -59,7 +81,7 @@ export default function SonalChatWidget({
     {
       id: "welcome",
       sender: "sonal",
-      text: getSonalWelcome(role, userName),
+      text: normalizeMessageText(getSonalWelcome(role, userName)),
       time: "",
     },
   ]);
@@ -95,9 +117,9 @@ export default function SonalChatWidget({
     const botMsg: ChatMessage = {
       id: `b-${Date.now() + 1}`,
       sender: "sonal",
-      text: reply.text,
-      action: reply.action,
-      blocked: reply.blocked,
+      text: normalizeMessageText(reply?.text ?? reply),
+      action: reply?.action,
+      blocked: reply?.blocked,
       time: nowTime(),
     };
 
@@ -115,7 +137,7 @@ export default function SonalChatWidget({
       {
         id: `welcome-${Date.now()}`,
         sender: "sonal",
-        text: getSonalWelcome(role, userName),
+        text: normalizeMessageText(getSonalWelcome(role, userName)),
         time: nowTime(),
       },
     ]);
